@@ -23,3 +23,8 @@ Sastra is a bilingual Khmer–English document research and retrieval project.
 
 ## Status
 The repository is currently a scaffold. Do not pretend the RAG app or its tests exist.
+
+## Project planning
+- Follow `docs/project-management.md` for private GitHub Projects fields and built-in automation.
+- Keep Priority, Area, Estimate, Sprint and Status synchronized in the board when access permits.
+- Ask before bulk-changing project fields or member assignments; keep issue-linked draft PRs and reviews human-controlled.
