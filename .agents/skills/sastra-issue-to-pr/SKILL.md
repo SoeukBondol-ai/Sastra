@@ -14,3 +14,6 @@ Use for a numbered issue in Sastra.
 6. Inspect the diff for secrets, prompt injection and regressions.
 7. Draft the pull request with a linked issue and verification evidence.
 8. Obtain user approval before remote writes unless already authorized. Never auto-merge or force-push.
+
+9. If a private GitHub Project board is configured, reference `docs/project-management.md` and update the linked issue Status to In Progress / In Review only with authorization and valid access.
+10. Include `Closes #ISSUE_NUMBER` in the PR body so GitHub can close the issue when the PR merges into the default branch. Never close a tracked issue solely because a draft PR was opened.
