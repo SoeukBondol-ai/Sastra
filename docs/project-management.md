@@ -25,7 +25,7 @@ gh project list --owner SoeukBondol-ai
 bash scripts/setup_project_board.sh PROJECT_NUMBER
 ```
 
-The script verifies the repository is PRIVATE, sets the project PRIVATE, links the project to the repo, creates missing Priority/Area/Estimate fields, imports issues #1-#7, assigns baseline values and type labels. It does **not** create a project or overwrite member assignments. It initializes values on the first run: if your board is already actively managed, review the script before rerunning.
+The script verifies the repository is PRIVATE, sets the project PRIVATE, links the project to the repo, creates missing Priority/Area/Estimate fields, imports issues #1-#8, assigns baseline values and type labels. It does **not** create a project or overwrite member assignments. It initializes values on the first run: if your board is already actively managed, review the script before rerunning.
 
 The project number is the number in its URL: `github.com/users/SoeukBondol-ai/projects/NUMBER`.
 
@@ -33,7 +33,7 @@ The project number is the number in its URL: `github.com/users/SoeukBondol-ai/pr
 
 Open the project → upper-right menu → **Workflows**:
 
-1. **Auto-add to project**: select repository `SoeukBondol-ai/Sastra`, filter `is:issue`, and turn on. This affects matching new/updated issues; it does not backfill old ones. The script imports the existing seven.
+1. **Auto-add to project**: select repository `SoeukBondol-ai/Sastra`, filter `is:issue`, and turn on. This affects matching new/updated issues; it does not backfill old ones. The script imports the existing eight.
 2. **Item added to project**: default Status `Backlog` (or GitHub's default Todo if you haven't customized options).
 3. **Issue closed** → **Done**: turn on.
 4. **Pull request merged** → **Done**: turn on if you also track PR items in your project. For linked issues, closing via `Closes #N` will trigger the issue-closed rule.
