@@ -16,4 +16,6 @@ jobs:
           python-version: '3.12'
       - name: Validate scaffold files
         run: python scripts/validate_repository.py
+      - name: Check project setup script syntax
+        run: bash -n scripts/setup_project_board.sh
 # Replace or extend this with real backend/frontend checks as those apps are built.
