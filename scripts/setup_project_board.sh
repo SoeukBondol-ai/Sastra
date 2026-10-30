@@ -29,7 +29,7 @@ fi
 
 has_field() {
   gh project field-list "$PROJECT_NUMBER" --owner "$OWNER" --format json --jq '.fields[].name' |
-    grep -Fxq -- "$1"
+    grep -Fx -- "$1" >/dev/null
 }
 
 if ! has_field "Priority"; then
@@ -51,7 +51,7 @@ gh label create "type:test" --repo "$REPO" --color "0E8A16" --description "Tests
 gh label create "type:bug" --repo "$REPO" --color "B60205" --description "Bug or regression" --force >/dev/null
 
 # Baseline project classification. Review before running against an existing active board.
-for issue in 1 2 3 4 5 6 7; do
+for issue in 1 2 3 4 5 6 7 8; do
   url="https://github.com/$REPO/issues/$issue"
   case "$issue" in
     1) priority="P1 High"; area="Infrastructure"; estimate="3"; kind="type:maintenance" ;;
@@ -61,6 +61,7 @@ for issue in 1 2 3 4 5 6 7; do
     5) priority="P2 Normal"; area="Quality"; estimate="3"; kind="type:test" ;;
     6) priority="P1 High"; area="Infrastructure"; estimate="2"; kind="type:maintenance" ;;
     7) priority="P2 Normal"; area="Frontend"; estimate="5"; kind="type:feature" ;;
+    8) priority="P2 Normal"; area="Infrastructure"; estimate="2"; kind="type:maintenance" ;;
   esac
 
   if ! gh project item-add "$PROJECT_NUMBER" --owner "$OWNER" --url "$url" >/dev/null 2>&1; then
