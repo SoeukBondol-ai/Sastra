@@ -5,7 +5,7 @@ set -euo pipefail
 # Initializes a private user-owned GitHub Projects board for Sastra.
 OWNER="SoeukBondol-ai"
 REPO="SoeukBondol-ai/Sastra"
-PROJECT_NUMBER="$1"
+PROJECT_NUMBER="${1:-}"
 
 if [[ -z "$PROJECT_NUMBER" || ! "$PROJECT_NUMBER" =~ ^[0-9]+$ ]]; then
   echo "Usage: bash scripts/setup_project_board.sh PROJECT_NUMBER" >&2
@@ -23,7 +23,9 @@ fi
 gh project view "$PROJECT_NUMBER" --owner "$OWNER" >/dev/null
 # Project visibility is independent of repository visibility.
 gh project edit "$PROJECT_NUMBER" --owner "$OWNER" --visibility PRIVATE >/dev/null
-gh project link "$PROJECT_NUMBER" --owner "$OWNER" --repo "$REPO" >/dev/null
+if ! gh project link "$PROJECT_NUMBER" --owner "$OWNER" --repo "$REPO" >/dev/null 2>&1; then
+  echo "Project link may already exist; verify it in the Project UI." >&2
+fi
 
 has_field() {
   gh project field-list "$PROJECT_NUMBER" --owner "$OWNER" --format json --jq '.fields[].name' |
@@ -61,7 +63,9 @@ for issue in 1 2 3 4 5 6 7; do
     7) priority="P2 Normal"; area="Frontend"; estimate="5"; kind="type:feature" ;;
   esac
 
-  gh project item-add "$PROJECT_NUMBER" --owner "$OWNER" --url "$url" >/dev/null
+  if ! gh project item-add "$PROJECT_NUMBER" --owner "$OWNER" --url "$url" >/dev/null 2>&1; then
+    echo "Issue #$issue may already be in the project. Attempting to configure it." >&2
+  fi
   gh project item-edit "$PROJECT_NUMBER" --owner "$OWNER" --url "$url" --field Priority --value "$priority" >/dev/null
   gh project item-edit "$PROJECT_NUMBER" --owner "$OWNER" --url "$url" --field Area --value "$area" >/dev/null
   gh project item-edit "$PROJECT_NUMBER" --owner "$OWNER" --url "$url" --field Estimate --number "$estimate" >/dev/null
