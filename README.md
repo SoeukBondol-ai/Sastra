@@ -2,8 +2,70 @@
 
 Sastra is a proposed bilingual Khmer–English, evidence-first document research workspace for students and researchers.
 
-The initial repository contains project planning and collaboration tools, not a finished application. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
+This repository contains a minimal FastAPI backend, alongside project planning and collaboration tools. The React/TypeScript frontend lives in a separate sibling project named `Sastra-frontend`. Document upload, retrieval, authentication, and model serving are not implemented. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
 
-See `docs/architecture.md`, `docs/roadmap.md`, and `AGENTS.md` once the repository setup is complete.
+## Local setup
+
+Prerequisites: Python 3.12, [uv](https://docs.astral.sh/uv/getting-started/installation/) (CI uses 0.11.0), and Node.js 24 LTS with npm. Node.js 26 is also supported. No database, GPU, model weights, credentials, or environment variables are required for this foundation.
+
+From the repository root, start the API:
+
+```sh
+cd backend
+uv sync --locked
+uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Check `http://127.0.0.1:8000/health` with a browser or `curl`:
+
+```sh
+curl http://127.0.0.1:8000/health
+# {"status":"ok"}
+```
+
+Interactive API docs are at `http://127.0.0.1:8000/docs`. The health endpoint checks API liveness only; it does not check external services.
+
+Keep the projects beside each other:
+
+```text
+Year5/
+  Sastra/           # This repository; API code is in backend/
+  Sastra-frontend/  # Independent React/TypeScript project
+```
+
+In a second terminal, from the Sastra repository root:
+
+```sh
+cd ../Sastra-frontend
+npm ci
+npm run dev -- --port 5173 --strictPort
+```
+
+Open `http://127.0.0.1:5173` for the initial Sastra page. The frontend is a static foundation and does not call the API yet. Stop either server with Ctrl+C.
+
+## Checks
+
+From `backend/`:
+
+```sh
+uv run --locked pytest
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+```
+
+From the sibling `Sastra-frontend/` project:
+
+```sh
+npm run typecheck
+npm run build
+```
+
+The build runs TypeScript checks and writes production assets to `Sastra-frontend/dist/`. After building, `npm run preview` serves them locally. Frontend verification currently covers types and bundling; browser interaction tests will accompany interactive features.
+
+From the repository root, `python3 scripts/validate_repository.py` checks the repository scaffold. This repository's GitHub Actions runs scaffold validation, backend tests and Ruff on pull requests and pushes to main. The frontend has its own workflow for type/build checks, ready for publication in a separate repository. A checkout of this repository alone does not include the frontend.
+
+Commit `backend/uv.lock` when changing API dependencies, and the frontend's `package-lock.json` in its own repository when changing web dependencies. Use `uv add <package>` in `backend/` and `npm install <package>` in `Sastra-frontend/`; use the locked install commands above for reproducible setup. The Python application is run directly from `backend/` and is not packaged for distribution.
+
+See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [contributor instructions](AGENTS.md).
 
 This repository is private. Do not commit private PDFs, API keys, model weights, or personally identifiable research data.
