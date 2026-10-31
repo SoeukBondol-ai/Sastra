@@ -18,4 +18,8 @@ No arbitrary code execution from PDFs. Avoid logging raw uploaded content. Keep 
 ## Research metrics
 Recall@5, MRR, citation correctness, answer quality, unsupported-claim rate, p50/p95 latency, throughput and GPU usage when available.
 
-These are proposed components, not implemented functionality.
+## Current foundation
+
+Issue #1 establishes `backend/` in this repository (uv, FastAPI, a typed `GET /health` liveness response, pytest and Ruff) and a separate sibling project, `Sastra-frontend/` (Vite, React and strict TypeScript with an initial Sastra page). Each project has its own GitHub Actions workflow; the frontend workflow will run when the project is published in a separate repository. See the root README for setup and verification commands.
+
+All ingestion, storage, retrieval, generation, verification and permission components above remain proposed. The frontend does not yet make API calls, and the health endpoint has no database or model dependencies.
