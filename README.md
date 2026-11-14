@@ -2,7 +2,7 @@
 
 Sastra is a proposed bilingual Khmer–English, evidence-first document research workspace for students and researchers.
 
-This repository contains a minimal FastAPI backend, alongside project planning and collaboration tools. The React/TypeScript frontend lives in a separate sibling project named `Sastra-frontend`. Document upload, retrieval, authentication, and model serving are not implemented. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
+This repository contains a FastAPI backend with a PDF validation endpoint, alongside project planning and collaboration tools. The React/TypeScript frontend lives in a separate sibling project named `Sastra-frontend`. Text extraction, storage, retrieval, authentication, and model serving are not implemented. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
 
 ## Local setup
 
@@ -24,6 +24,19 @@ curl http://127.0.0.1:8000/health
 ```
 
 Interactive API docs are at `http://127.0.0.1:8000/docs`. The health endpoint checks API liveness only; it does not check external services.
+
+### Try a PDF upload
+
+Use `POST /api/documents` in the interactive API docs or run:
+
+```sh
+curl --fail-with-body -F 'file=@sample.pdf;type=application/pdf' \
+  http://127.0.0.1:8000/api/documents
+```
+
+The response contains `filename`, `size_bytes`, and `page_count`. The default file limit is 10 MiB. Set `SASTRA_MAX_PDF_BYTES` to a positive integer before starting the API to override it. Oversized files return `413`, wrong media types return `415`, and invalid, empty, or encrypted PDFs return `422`. The endpoint does not keep the file after the request or extract text. An image-only PDF can pass validation, but OCR is not available.
+
+### Start the frontend
 
 Keep the projects beside each other:
 
