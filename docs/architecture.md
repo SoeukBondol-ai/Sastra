@@ -22,4 +22,4 @@ Recall@5, MRR, citation correctness, answer quality, unsupported-claim rate, p50
 
 Issue #1 establishes `backend/` in this repository (uv, FastAPI, a typed `GET /health` liveness response, pytest and Ruff) and a separate sibling project, `Sastra-frontend/` (Vite, React and strict TypeScript with an initial Sastra page). Each project has its own GitHub Actions workflow; the frontend workflow will run when the project is published in a separate repository. See the root README for setup and verification commands.
 
-All ingestion, storage, retrieval, generation, verification and permission components above remain proposed. The frontend does not yet make API calls, and the health endpoint has no database or model dependencies.
+The backend now validates one multipart PDF at `POST /api/documents` and returns its display filename, byte size and page count. It does not persist the upload or extract text. Storage, retrieval, generation, verification and permissions remain proposed. The frontend does not yet make API calls, and the health endpoint has no database or model dependencies.
