@@ -7,14 +7,23 @@ from httpx import ASGITransport, AsyncClient
 from pypdf import PageObject, PdfWriter
 from pypdf.errors import PdfReadError
 
+from app.database import get_document_repository
 from app.documents import (
     MULTIPART_OVERHEAD_BYTES,
     configured_max_pdf_bytes,
     display_filename,
 )
 from app.main import app
+from app.storage import StorageUnavailable
 
 upload_url = "/api/documents"
+
+
+@pytest.fixture(autouse=True)
+def use_memory_repository(memory_repository):
+    app.dependency_overrides[get_document_repository] = lambda: memory_repository
+    yield
+    app.dependency_overrides.clear()
 
 
 def make_pdf(pages=2, *, encrypted=False):
@@ -56,6 +65,9 @@ def test_pdf_upload_returns_metadata(monkeypatch):
         "filename": "ឯកសារ.pdf",
         "size_bytes": len(pdf),
         "page_count": 2,
+        "created_at": result["created_at"],
+        "status": "extraction_limited",
+        "warning_count": 2,
         "pages": [
             {
                 "document_id": result["document_id"],
@@ -83,6 +95,8 @@ def test_upload_preserves_text_and_page_references(text_pdf, pages):
     result = response.json()
     assert UUID(result["document_id"]).version == 4
     assert result["page_count"] == len(pages)
+    assert result["status"] == "ready"
+    assert result["warning_count"] == 0
     assert result["pages"] == [
         {
             "document_id": result["document_id"],
@@ -132,6 +146,57 @@ def test_each_upload_gets_an_independent_document_reference(text_pdf):
     assert first["document_id"] != second["document_id"]
     for result in (first, second):
         assert result["pages"][0]["document_id"] == result["document_id"]
+
+
+def get_documents(**kwargs):
+    async def request():
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            return await client.get(upload_url, **kwargs)
+
+    return asyncio.run(request())
+
+
+def test_document_list_starts_empty():
+    response = get_documents()
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_document_listing_has_safe_metadata_only(text_pdf):
+    result = upload(text_pdf(["PRIVATE PAGE TEXT"]), "../../private/paper.pdf").json()
+
+    response = get_documents()
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {key: value for key, value in result.items() if key != "pages"}
+    ]
+    assert "PRIVATE PAGE TEXT" not in response.text
+    assert "private/" not in response.text
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+def test_document_listing_rejects_invalid_pagination(params):
+    assert get_documents(params=params).status_code == 422
+
+
+def test_storage_failure_is_safe(memory_repository, monkeypatch):
+    def fail(*args):
+        raise StorageUnavailable("PRIVATE DATABASE DETAILS")
+
+    monkeypatch.setattr(memory_repository, "save", fail)
+    response = upload(make_pdf())
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Document storage is unavailable. Try again later."
+    }
+
+
+def test_storage_not_configured_returns_503():
+    app.dependency_overrides.clear()
+    assert get_documents().status_code == 503
 
 
 def test_page_extraction_failure_is_safe_and_other_pages_survive(

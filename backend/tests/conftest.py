@@ -1,9 +1,12 @@
-"""Generate tiny, public-domain PDF fixtures using only synthetic content."""
+"""Shared API test helpers and PDF fixtures containing only synthetic content."""
 
 from collections.abc import Callable, Sequence
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from io import BytesIO
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -13,6 +16,60 @@ from pypdf.generic import (
     NumberObject,
     TextStringObject,
 )
+
+from app.extraction import ExtractedDocument
+from app.main import create_app
+from app.storage import DocumentMetadata
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def api_client():
+    @asynccontextmanager
+    async def running_client():
+        app = create_app()
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                yield client
+
+    return running_client
+
+
+class MemoryDocumentRepository:
+    """A small test double; actual persistence is tested against PostgreSQL."""
+
+    def __init__(self):
+        self.documents = []
+
+    def save(
+        self, document: ExtractedDocument, filename: str, size_bytes: int
+    ) -> DocumentMetadata:
+        warning_count = sum(page.warning is not None for page in document.pages)
+        metadata = DocumentMetadata(
+            document_id=document.document_id,
+            filename=filename,
+            size_bytes=size_bytes,
+            page_count=len(document.pages),
+            created_at=datetime.now(UTC),
+            status="extraction_limited" if warning_count else "ready",
+            warning_count=warning_count,
+        )
+        self.documents.insert(0, metadata)
+        return metadata
+
+    def list_documents(self, limit: int, offset: int) -> tuple[DocumentMetadata, ...]:
+        return tuple(self.documents[offset : offset + limit])
+
+
+@pytest.fixture
+def memory_repository():
+    return MemoryDocumentRepository()
 
 
 def make_text_pdf(text_pages: Sequence[str]) -> bytes:
