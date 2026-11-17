@@ -1,31 +1,27 @@
-import logging
 import os
 import unicodedata
-from typing import BinaryIO
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from pypdf import PdfReader
-from pypdf.errors import PyPdfError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.types import Message
 
+from app.extraction import ExtractedPage, InvalidPdfError, extract_pdf
+
 DEFAULT_MAX_PDF_BYTES = 10 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
-
-# Parser diagnostics can contain tokens copied from an untrusted PDF.
-pdf_logger = logging.getLogger("pypdf")
-pdf_logger.addHandler(logging.NullHandler())
-pdf_logger.propagate = False
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
 class DocumentPreview(BaseModel):
+    document_id: UUID
     filename: str
     size_bytes: int
     page_count: int
+    pages: tuple[ExtractedPage, ...]
 
 
 def configured_max_pdf_bytes() -> int:
@@ -60,24 +56,6 @@ def display_filename(filename: str) -> str:
     return visible[:255] or "document.pdf"
 
 
-def count_pdf_pages(file: BinaryIO) -> int:
-    if file.read(5) != b"%PDF-":
-        raise HTTPException(422, "The uploaded file has no valid PDF signature.")
-    file.seek(0)
-
-    try:
-        with PdfReader(file, strict=True) as pdf:
-            if pdf.is_encrypted:
-                raise HTTPException(422, "Encrypted PDFs are not supported.")
-            page_count = len(pdf.pages)
-    except (PyPdfError, ValueError, KeyError, TypeError, IndexError, RecursionError):
-        raise HTTPException(422, "The uploaded PDF could not be read.") from None
-
-    if page_count == 0:
-        raise HTTPException(422, "The uploaded PDF has no pages.")
-    return page_count
-
-
 @router.post(
     "",
     response_model=DocumentPreview,
@@ -98,7 +76,7 @@ def count_pdf_pages(file: BinaryIO) -> int:
     },
 )
 async def upload_pdf(request: Request) -> DocumentPreview:
-    """Validate one PDF and return metadata without storing the document."""
+    """Validate one PDF and return page-wise text without storing the document."""
     content_type = request.headers.get("content-type", "").partition(";")[0]
     if content_type.strip().lower() != "multipart/form-data":
         raise HTTPException(415, "Send the PDF as multipart/form-data.")
@@ -115,9 +93,15 @@ async def upload_pdf(request: Request) -> DocumentPreview:
         if file_type != "application/pdf":
             raise HTTPException(415, "The file must use application/pdf.")
 
-        page_count = await run_in_threadpool(count_pdf_pages, upload.file)
+        try:
+            document = await run_in_threadpool(extract_pdf, upload.file)
+        except InvalidPdfError as error:
+            raise HTTPException(422, str(error)) from None
+
         return DocumentPreview(
+            document_id=document.document_id,
             filename=display_filename(upload.filename or ""),
             size_bytes=upload.size,
-            page_count=page_count,
+            page_count=len(document.pages),
+            pages=document.pages,
         )
