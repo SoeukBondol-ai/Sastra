@@ -16,7 +16,7 @@ from app.documents import (
 from app.main import app
 from app.storage import StorageUnavailable
 
-upload_url = "/api/documents"
+upload_url = "/api/v1/documents"
 
 
 @pytest.fixture(autouse=True)

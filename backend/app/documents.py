@@ -18,7 +18,7 @@ from app.storage import DocumentMetadata, DocumentRepository, DocumentStatus
 DEFAULT_MAX_PDF_BYTES = 10 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
-router = APIRouter(prefix="/api/documents", tags=["documents"])
+router = APIRouter(prefix="/documents", tags=["documents"])
 
 
 Repository = Annotated[DocumentRepository, Depends(get_document_repository)]
