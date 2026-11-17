@@ -1,14 +1,19 @@
 import os
 import unicodedata
+from dataclasses import asdict
+from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.types import Message
 
+from app.database import get_document_repository
 from app.extraction import ExtractedPage, InvalidPdfError, extract_pdf
+from app.storage import DocumentMetadata, DocumentRepository, DocumentStatus
 
 DEFAULT_MAX_PDF_BYTES = 10 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
@@ -16,11 +21,22 @@ MULTIPART_OVERHEAD_BYTES = 64 * 1024
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
-class DocumentPreview(BaseModel):
+Repository = Annotated[DocumentRepository, Depends(get_document_repository)]
+
+
+class DocumentMetadataResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     document_id: UUID
     filename: str
     size_bytes: int
     page_count: int
+    created_at: datetime
+    status: DocumentStatus
+    warning_count: int
+
+
+class DocumentPreview(DocumentMetadataResponse):
     pages: tuple[ExtractedPage, ...]
 
 
@@ -75,8 +91,8 @@ def display_filename(filename: str) -> str:
         }
     },
 )
-async def upload_pdf(request: Request) -> DocumentPreview:
-    """Validate one PDF and return page-wise text without storing the document."""
+async def upload_pdf(request: Request, repository: Repository) -> DocumentPreview:
+    """Validate, extract and atomically persist one PDF's metadata and pages."""
     content_type = request.headers.get("content-type", "").partition(";")[0]
     if content_type.strip().lower() != "multipart/form-data":
         raise HTTPException(415, "Send the PDF as multipart/form-data.")
@@ -98,10 +114,20 @@ async def upload_pdf(request: Request) -> DocumentPreview:
         except InvalidPdfError as error:
             raise HTTPException(422, str(error)) from None
 
-        return DocumentPreview(
-            document_id=document.document_id,
-            filename=display_filename(upload.filename or ""),
-            size_bytes=upload.size,
-            page_count=len(document.pages),
-            pages=document.pages,
+        metadata = await run_in_threadpool(
+            repository.save,
+            document,
+            display_filename(upload.filename or ""),
+            upload.size,
         )
+        return DocumentPreview(**asdict(metadata), pages=document.pages)
+
+
+@router.get("", response_model=list[DocumentMetadataResponse])
+def list_documents(
+    repository: Repository,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[DocumentMetadata, ...]:
+    """List safe metadata, newest first, without page text or storage paths."""
+    return repository.list_documents(limit, offset)
