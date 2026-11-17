@@ -1,9 +1,11 @@
 import asyncio
 from io import BytesIO
+from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from pypdf import PdfWriter
+from pypdf import PageObject, PdfWriter
+from pypdf.errors import PdfReadError
 
 from app.documents import (
     MULTIPART_OVERHEAD_BYTES,
@@ -47,11 +49,119 @@ def test_pdf_upload_returns_metadata(monkeypatch):
     response = upload(pdf, "../../private/ឯកសារ.pdf")
 
     assert response.status_code == 200
-    assert response.json() == {
+    result = response.json()
+    assert UUID(result["document_id"]).version == 4
+    assert result == {
+        "document_id": result["document_id"],
         "filename": "ឯកសារ.pdf",
         "size_bytes": len(pdf),
         "page_count": 2,
+        "pages": [
+            {
+                "document_id": result["document_id"],
+                "page_number": page_number,
+                "text": "",
+                "warning": "no_extractable_text",
+            }
+            for page_number in (1, 2)
+        ],
     }
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        ["Evidence from an English document."],
+        ["សាស្ត្រ ជាឯកសារស្រាវជ្រាវ ភាសាខ្មែរ"],
+        ["English evidence សេចក្តីយោងខ្មែរ", "ទំព័រទីពីរ Second page"],
+    ],
+)
+def test_upload_preserves_text_and_page_references(text_pdf, pages):
+    response = upload(text_pdf(pages))
+
+    assert response.status_code == 200
+    result = response.json()
+    assert UUID(result["document_id"]).version == 4
+    assert result["page_count"] == len(pages)
+    assert result["pages"] == [
+        {
+            "document_id": result["document_id"],
+            "page_number": page_number,
+            "text": text,
+            "warning": None,
+        }
+        for page_number, text in enumerate(pages, start=1)
+    ]
+
+
+def test_empty_page_keeps_its_reference_between_text_pages(text_pdf):
+    pages = ["First page", "", "ទំព័រទីបី Third page"]
+
+    result = upload(text_pdf(pages)).json()
+
+    assert result["page_count"] == 3
+    assert [page["page_number"] for page in result["pages"]] == [1, 2, 3]
+    assert [page["text"] for page in result["pages"]] == pages
+    assert [page["warning"] for page in result["pages"]] == [
+        None,
+        "no_extractable_text",
+        None,
+    ]
+
+
+def test_whitespace_only_page_is_extraction_limited(text_pdf):
+    result = upload(text_pdf(["   "])).json()
+
+    assert result["pages"][0]["text"] == "   "
+    assert result["pages"][0]["warning"] == "no_extractable_text"
+
+
+def test_image_only_page_is_extraction_limited(image_pdf):
+    response = upload(image_pdf)
+
+    assert response.status_code == 200
+    assert response.json()["pages"][0]["text"] == ""
+    assert response.json()["pages"][0]["warning"] == "no_extractable_text"
+
+
+def test_each_upload_gets_an_independent_document_reference(text_pdf):
+    pdf = text_pdf(["Same source"])
+    first = upload(pdf).json()
+    second = upload(pdf).json()
+
+    assert first["document_id"] != second["document_id"]
+    for result in (first, second):
+        assert result["pages"][0]["document_id"] == result["document_id"]
+
+
+def test_page_extraction_failure_is_safe_and_other_pages_survive(
+    text_pdf, monkeypatch, caplog, capsys
+):
+    original_extract_text = PageObject.extract_text
+    calls = 0
+    marker = "PRIVATE_PAGE_CONTENT_42"
+
+    def fail_second_page(page):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise PdfReadError(marker)
+        return original_extract_text(page)
+
+    monkeypatch.setattr(PageObject, "extract_text", fail_second_page)
+
+    response = upload(text_pdf(["First", marker, "Third"]))
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["page_count"] == 3
+    assert [page["page_number"] for page in result["pages"]] == [1, 2, 3]
+    assert [page["text"] for page in result["pages"]] == ["First", "", "Third"]
+    assert result["pages"][1]["warning"] == "text_extraction_failed"
+    assert marker not in response.text
+    assert marker not in caplog.text
+    output = capsys.readouterr()
+    assert marker not in output.out + output.err
 
 
 @pytest.mark.parametrize(
