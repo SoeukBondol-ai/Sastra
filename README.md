@@ -6,6 +6,8 @@ This repository contains a FastAPI backend with PDF validation, page-wise text e
 
 ## Local setup
 
+The canonical document API is `/api/v1/documents`. The early `/api/documents` URLs remain compatibility aliases; new clients should use v1. OpenAPI at `/openapi.json` describes contract version `1.0.0`, and `/docs` remains the interactive entry point. See [API versioning and browser origins](docs/api-versioning.md).
+
 Backend prerequisites: Python 3.12, [uv](https://docs.astral.sh/uv/getting-started/installation/) (CI uses 0.11.0), and PostgreSQL 17. The local setup below uses Docker with Compose for PostgreSQL. The separate frontend requires Node.js 24 LTS with npm; Node.js 26 is also supported. No GPU, model weights, or external model credentials are needed.
 
 From the repository root, start the API:
@@ -34,11 +36,11 @@ Interactive API docs are at `http://127.0.0.1:8000/docs`. The health endpoint ch
 
 ### Try a PDF upload
 
-Use `POST /api/documents` in the interactive API docs or run:
+Use `POST /api/v1/documents` in the interactive API docs or run:
 
 ```sh
 curl --fail-with-body -F 'file=@sample.pdf;type=application/pdf' \
-  http://127.0.0.1:8000/api/documents
+  http://127.0.0.1:8000/api/v1/documents
 ```
 
 The response contains `document_id`, `filename`, `size_bytes`, `page_count`, `created_at`, `status`, `warning_count`, and `pages`. Each page preserves its `document_id`, one-based `page_number`, Unicode `text`, and a nullable `warning`:
@@ -70,7 +72,7 @@ The default file limit is 10 MiB. Set `SASTRA_MAX_PDF_BYTES` to a positive integ
 ### List stored documents
 
 ```sh
-curl --fail-with-body 'http://127.0.0.1:8000/api/documents?limit=20&offset=0'
+curl --fail-with-body 'http://127.0.0.1:8000/api/v1/documents?limit=20&offset=0'
 ```
 
 The response is a JSON array, empty when there are no documents. Each item contains the upload's metadata fields above, without `pages`, raw page text, or storage paths. Results sort by creation time descending, then document UUID descending for ties. `limit` defaults to 20 and accepts 1–100; `offset` defaults to 0 and must be nonnegative. Offsets can shift when new uploads arrive. A page-content read API and frontend integration are later work.

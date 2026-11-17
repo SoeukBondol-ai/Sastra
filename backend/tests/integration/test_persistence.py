@@ -39,9 +39,9 @@ async def test_upload_and_pages_survive_application_restart(
     text = ["English evidence សេចក្តីយោងខ្មែរ", "", "ទំព័រទីបី Third page"]
     pdf = text_pdf(text)
     async with api_client() as client:
-        assert (await client.get("/api/documents")).json() == []
+        assert (await client.get("/api/v1/documents")).json() == []
         response = await client.post(
-            "/api/documents",
+            "/api/v1/documents",
             files={"file": ("../../private/ឯកសារ.pdf", pdf, "application/pdf")},
         )
     assert response.status_code == 200
@@ -54,7 +54,7 @@ async def test_upload_and_pages_survive_application_restart(
 
     # A new app and connection pool read the committed data from PostgreSQL.
     async with api_client() as restarted:
-        listing = await restarted.get("/api/documents")
+        listing = await restarted.get("/api/v1/documents")
     assert listing.status_code == 200
     assert listing.json() == [
         {key: value for key, value in result.items() if key != "pages"}
@@ -96,15 +96,15 @@ async def test_listing_is_paginated_newest_first(persisted_api, text_pdf, api_cl
         documents = []
         for name in ["first.pdf", "second.pdf", "third.pdf"]:
             response = await client.post(
-                "/api/documents",
+                "/api/v1/documents",
                 files={"file": (name, text_pdf([name]), "application/pdf")},
             )
             assert response.status_code == 200
             documents.append(response.json())
-        result = (await client.get("/api/documents?limit=1&offset=1")).json()
+        result = (await client.get("/api/v1/documents?limit=1&offset=1")).json()
         assert [document["filename"] for document in result] == ["second.pdf"]
-        assert (await client.get("/api/documents?offset=3")).json() == []
-        newest = (await client.get("/api/documents")).json()
+        assert (await client.get("/api/v1/documents?offset=3")).json() == []
+        newest = (await client.get("/api/v1/documents")).json()
         assert [row["document_id"] for row in newest] == [
             doc["document_id"] for doc in reversed(documents)
         ]
@@ -120,7 +120,7 @@ async def test_storage_schema_failure_is_safe_and_upload_is_atomic(
     marker = "PRIVATE_DOCUMENT_CONTENT_42"
     async with api_client() as client:
         response = await client.post(
-            "/api/documents",
+            "/api/v1/documents",
             files={"file": ("paper.pdf", text_pdf([marker]), "application/pdf")},
         )
     assert response.status_code == 503

@@ -10,7 +10,7 @@ async def test_liveness_does_not_require_database_configuration(
     monkeypatch.delenv("SASTRA_DATABASE_URL", raising=False)
     async with api_client() as client:
         assert (await client.get("/health")).json() == {"status": "ok"}
-        assert (await client.get("/api/documents")).status_code == 503
+        assert (await client.get("/api/v1/documents")).status_code == 503
 
 
 @pytest.mark.anyio
@@ -21,7 +21,7 @@ async def test_database_outage_does_not_break_liveness(monkeypatch, api_client):
     )
     async with api_client() as client:
         assert (await client.get("/health")).status_code == 200
-        response = await client.get("/api/documents")
+        response = await client.get("/api/v1/documents")
         assert response.status_code == 503
         assert response.json() == {
             "detail": "Document storage is unavailable. Try again later."
