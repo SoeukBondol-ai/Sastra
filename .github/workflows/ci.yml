@@ -1,4 +1,4 @@
-name: Repository checks
+name: Sastra checks
 on:
   pull_request:
   push:
@@ -18,4 +18,42 @@ jobs:
         run: python scripts/validate_repository.py
       - name: Check project setup script syntax
         run: bash -n scripts/setup_project_board.sh
-# Replace or extend this with real backend/frontend checks as those apps are built.
+  backend:
+    name: Backend tests and lint
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sastra
+          POSTGRES_PASSWORD: sastra_ci_only
+          POSTGRES_DB: sastra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sastra -d sastra_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      SASTRA_DATABASE_URL: postgresql+psycopg://sastra:sastra_ci_only@127.0.0.1:5432/sastra_test
+      SASTRA_TEST_DATABASE_URL: postgresql+psycopg://sastra:sastra_ci_only@127.0.0.1:5432/sastra_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.11.0'
+      - name: Install Python
+        run: uv python install 3.12
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Apply and validate migrations
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked alembic check
+      - run: uv run --locked pytest
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
