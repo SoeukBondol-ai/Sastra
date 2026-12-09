@@ -1,0 +1,52 @@
+name: Classify new issues
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply type label based on issue title
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = context.payload.issue.title || "";
+            const prefixes = {
+              "feat:": {name: "type:feature", color: "1D76DB", description: "Product feature"},
+              "fix:": {name: "type:bug", color: "B60205", description: "Bug or regression"},
+              "test:": {name: "type:test", color: "0E8A16", description: "Tests and quality assurance"},
+              "chore:": {name: "type:maintenance", color: "6F42C1", description: "Maintenance and infrastructure"},
+              "docs:": {name: "type:documentation", color: "0075CA", description: "Documentation updates"}
+            };
+            const match = Object.entries(prefixes).find(([prefix]) =>
+              title.toLowerCase().startsWith(prefix)
+            );
+            if (!match) {
+              core.info("No recognized issue prefix; skipping classification.");
+              return;
+            }
+            const label = match[1];
+            try {
+              await github.rest.issues.getLabel({...context.repo, name: label.name});
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({
+                ...context.repo,
+                name: label.name,
+                color: label.color,
+                description: label.description
+              });
+            }
+            const existingLabels = (context.payload.issue.labels || []).map(item => item.name);
+            if (!existingLabels.includes(label.name)) {
+              await github.rest.issues.addLabels({
+                ...context.repo,
+                issue_number: context.issue.number,
+                labels: [label.name]
+              });
+            }

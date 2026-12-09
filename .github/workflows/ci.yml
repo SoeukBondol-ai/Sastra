@@ -16,6 +16,8 @@ jobs:
           python-version: '3.12'
       - name: Validate scaffold files
         run: python scripts/validate_repository.py
+      - name: Check project setup script syntax
+        run: bash -n scripts/setup_project_board.sh
   backend:
     name: Backend tests and lint
     runs-on: ubuntu-latest

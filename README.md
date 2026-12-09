@@ -4,6 +4,8 @@ Sastra is a proposed bilingual Khmer–English, evidence-first document research
 
 This repository contains a FastAPI backend with PDF validation, page-wise text extraction, and PostgreSQL persistence, alongside project planning and collaboration tools. The React/TypeScript frontend lives in the separate [Sastra-front repository](https://github.com/SoeukBondol-ai/Sastra-front). Retrieval, authentication, and model serving are not implemented. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
 
+See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [project management](docs/project-management.md), and [contributor instructions](AGENTS.md) for architecture and team workflow.
+
 ## Local setup
 
 The canonical document API is `/api/v1/documents`. The early `/api/documents` URLs remain compatibility aliases; new clients should use v1. OpenAPI at `/openapi.json` describes contract version `1.0.0`, and `/docs` remains the interactive entry point. See [API versioning and browser origins](docs/api-versioning.md).
@@ -138,7 +140,5 @@ The build runs TypeScript checks and writes production assets to `Sastra-front/d
 From the repository root, `uv run --locked --project backend python scripts/validate_repository.py` checks the repository scaffold. This repository's GitHub Actions runs scaffold validation, migrations, backend unit/PostgreSQL integration tests and Ruff on pull requests and pushes to main. The separate frontend repository has its own workflow for type/build checks. A checkout of this repository alone does not include the frontend.
 
 Commit `backend/uv.lock` when changing API dependencies, and the frontend's `package-lock.json` in its own repository when changing web dependencies. Use `uv add <package>` in `backend/` and `npm install <package>` in `Sastra-front/`; use the locked install commands above for reproducible setup. The Python application is run directly from `backend/` and is not packaged for distribution.
-
-See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [contributor instructions](AGENTS.md).
 
 This repository is private. Do not commit private PDFs, API keys, model weights, or personally identifiable research data.
