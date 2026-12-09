@@ -50,15 +50,14 @@ class MemoryDocumentRepository:
     def save(
         self, document: ExtractedDocument, filename: str, size_bytes: int
     ) -> DocumentMetadata:
-        warning_count = sum(page.warning is not None for page in document.pages)
         metadata = DocumentMetadata(
             document_id=document.document_id,
             filename=filename,
             size_bytes=size_bytes,
             page_count=len(document.pages),
             created_at=datetime.now(UTC),
-            status="extraction_limited" if warning_count else "ready",
-            warning_count=warning_count,
+            status=document.status,
+            warning_count=document.warning_count,
         )
         self.documents.insert(0, metadata)
         return metadata

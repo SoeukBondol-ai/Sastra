@@ -2,17 +2,15 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.extraction import ExtractedDocument
+from app.extraction import DocumentStatus, ExtractedDocument
 from app.tables import DocumentRow, PageRow
-
-DocumentStatus = Literal["ready", "extraction_limited"]
 
 
 class StorageUnavailable(Exception):
@@ -59,14 +57,13 @@ class SqlDocumentRepository:
     def save(
         self, document: ExtractedDocument, filename: str, size_bytes: int
     ) -> DocumentMetadata:
-        warning_count = sum(page.warning is not None for page in document.pages)
         row = DocumentRow(
             document_id=document.document_id,
             filename=filename,
             size_bytes=size_bytes,
             page_count=len(document.pages),
-            status="extraction_limited" if warning_count else "ready",
-            warning_count=warning_count,
+            status=document.status,
+            warning_count=document.warning_count,
         )
         try:
             with self.sessions.begin() as session:

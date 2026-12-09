@@ -1,7 +1,6 @@
 """Database tables; schema changes are applied through Alembic migrations."""
 
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -15,6 +14,8 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.extraction import DocumentStatus, PageWarning
 
 
 class Base(DeclarativeBase):
@@ -43,7 +44,7 @@ class DocumentRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    status: Mapped[Literal["ready", "extraction_limited"]] = mapped_column(String(32))
+    status: Mapped[DocumentStatus] = mapped_column(String(32))
     warning_count: Mapped[int]
 
 
@@ -63,4 +64,4 @@ class PageRow(Base):
     )
     page_number: Mapped[int] = mapped_column(primary_key=True)
     text: Mapped[str] = mapped_column(Text)
-    warning: Mapped[str | None] = mapped_column(String(32))
+    warning: Mapped[PageWarning | None] = mapped_column(String(32))

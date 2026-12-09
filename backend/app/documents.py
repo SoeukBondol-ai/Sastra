@@ -1,4 +1,3 @@
-import os
 import unicodedata
 from dataclasses import asdict
 from datetime import datetime
@@ -12,10 +11,15 @@ from starlette.datastructures import UploadFile
 from starlette.types import Message
 
 from app.database import get_document_repository
-from app.extraction import ExtractedPage, InvalidPdfError, extract_pdf
-from app.storage import DocumentMetadata, DocumentRepository, DocumentStatus
+from app.extraction import (
+    DocumentStatus,
+    ExtractedPage,
+    InvalidPdfError,
+    extract_pdf,
+)
+from app.storage import DocumentMetadata, DocumentRepository
 
-DEFAULT_MAX_PDF_BYTES = 10 * 1024 * 1024
+# Form boundaries and part headers around the PDF bytes.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -38,13 +42,6 @@ class DocumentMetadataResponse(BaseModel):
 
 class DocumentPreview(DocumentMetadataResponse):
     pages: tuple[ExtractedPage, ...]
-
-
-def configured_max_pdf_bytes() -> int:
-    limit = int(os.environ.get("SASTRA_MAX_PDF_BYTES", DEFAULT_MAX_PDF_BYTES))
-    if limit < 1:
-        raise ValueError("SASTRA_MAX_PDF_BYTES must be a positive integer")
-    return limit
 
 
 def bounded_request(request: Request, max_bytes: int) -> Request:
@@ -97,7 +94,7 @@ async def upload_pdf(request: Request, repository: Repository) -> DocumentPrevie
     if content_type.strip().lower() != "multipart/form-data":
         raise HTTPException(415, "Send the PDF as multipart/form-data.")
 
-    limit = configured_max_pdf_bytes()
+    limit = request.app.state.settings.max_pdf_bytes
     limited = bounded_request(request, limit + MULTIPART_OVERHEAD_BYTES)
     async with limited.form(max_files=1, max_fields=0) as form:
         upload = form.get("file")

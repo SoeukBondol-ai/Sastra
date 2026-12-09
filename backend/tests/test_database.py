@@ -1,6 +1,6 @@
 import pytest
 
-from app.database import database_url
+from app.settings import database_url
 
 
 @pytest.mark.anyio

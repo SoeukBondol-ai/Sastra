@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from io import BytesIO
 from uuid import UUID
 
@@ -8,22 +9,53 @@ from pypdf import PageObject, PdfWriter
 from pypdf.errors import PdfReadError
 
 from app.database import get_document_repository
-from app.documents import (
-    MULTIPART_OVERHEAD_BYTES,
-    configured_max_pdf_bytes,
-    display_filename,
-)
-from app.main import app
+from app.documents import MULTIPART_OVERHEAD_BYTES, display_filename
+from app.main import create_app
+from app.settings import load_settings
 from app.storage import StorageUnavailable
 
-upload_url = "/api/v1/documents"
+DOCUMENTS_URL = "/api/v1/documents"
 
 
-@pytest.fixture(autouse=True)
-def use_memory_repository(memory_repository):
-    app.dependency_overrides[get_document_repository] = lambda: memory_repository
-    yield
-    app.dependency_overrides.clear()
+class DocumentsApi:
+    """Synchronous helpers for one app instance backed by the memory repository."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def request(self, method, **kwargs):
+        async def send():
+            async with AsyncClient(
+                transport=ASGITransport(app=self.app), base_url="http://test"
+            ) as client:
+                return await client.request(method, DOCUMENTS_URL, **kwargs)
+
+        return asyncio.run(send())
+
+    def post(self, **kwargs):
+        return self.request("POST", **kwargs)
+
+    def upload(self, data, name="sample.pdf", media_type="application/pdf"):
+        return self.post(files={"file": (name, data, media_type)})
+
+    def list_documents(self, **kwargs):
+        return self.request("GET", **kwargs)
+
+
+@pytest.fixture
+def make_api(memory_repository):
+    def build(*, repository=memory_repository, **settings):
+        app = create_app(replace(load_settings(), **settings))
+        if repository is not None:
+            app.dependency_overrides[get_document_repository] = lambda: repository
+        return DocumentsApi(app)
+
+    return build
+
+
+@pytest.fixture
+def api(make_api):
+    return make_api()
 
 
 def make_pdf(pages=2, *, encrypted=False):
@@ -37,25 +69,11 @@ def make_pdf(pages=2, *, encrypted=False):
     return buffer.getvalue()
 
 
-def post_upload(**kwargs):
-    async def request():
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            return await client.post(upload_url, **kwargs)
-
-    return asyncio.run(request())
-
-
-def upload(data, name="sample.pdf", media_type="application/pdf"):
-    return post_upload(files={"file": (name, data, media_type)})
-
-
-def test_pdf_upload_returns_metadata(monkeypatch):
+def test_pdf_upload_returns_metadata(make_api):
     pdf = make_pdf()
-    monkeypatch.setenv("SASTRA_MAX_PDF_BYTES", str(len(pdf)))
+    api = make_api(max_pdf_bytes=len(pdf))
 
-    response = upload(pdf, "../../private/ឯកសារ.pdf")
+    response = api.upload(pdf, "../../private/ឯកសារ.pdf")
 
     assert response.status_code == 200
     result = response.json()
@@ -88,8 +106,8 @@ def test_pdf_upload_returns_metadata(monkeypatch):
         ["English evidence សេចក្តីយោងខ្មែរ", "ទំព័រទីពីរ Second page"],
     ],
 )
-def test_upload_preserves_text_and_page_references(text_pdf, pages):
-    response = upload(text_pdf(pages))
+def test_upload_preserves_text_and_page_references(api, text_pdf, pages):
+    response = api.upload(text_pdf(pages))
 
     assert response.status_code == 200
     result = response.json()
@@ -108,10 +126,10 @@ def test_upload_preserves_text_and_page_references(text_pdf, pages):
     ]
 
 
-def test_empty_page_keeps_its_reference_between_text_pages(text_pdf):
+def test_empty_page_keeps_its_reference_between_text_pages(api, text_pdf):
     pages = ["First page", "", "ទំព័រទីបី Third page"]
 
-    result = upload(text_pdf(pages)).json()
+    result = api.upload(text_pdf(pages)).json()
 
     assert result["page_count"] == 3
     assert [page["page_number"] for page in result["pages"]] == [1, 2, 3]
@@ -123,51 +141,43 @@ def test_empty_page_keeps_its_reference_between_text_pages(text_pdf):
     ]
 
 
-def test_whitespace_only_page_is_extraction_limited(text_pdf):
-    result = upload(text_pdf(["   "])).json()
+def test_whitespace_only_page_is_extraction_limited(api, text_pdf):
+    result = api.upload(text_pdf(["   "])).json()
 
     assert result["pages"][0]["text"] == "   "
     assert result["pages"][0]["warning"] == "no_extractable_text"
 
 
-def test_image_only_page_is_extraction_limited(image_pdf):
-    response = upload(image_pdf)
+def test_image_only_page_is_extraction_limited(api, image_pdf):
+    response = api.upload(image_pdf)
 
     assert response.status_code == 200
     assert response.json()["pages"][0]["text"] == ""
     assert response.json()["pages"][0]["warning"] == "no_extractable_text"
 
 
-def test_each_upload_gets_an_independent_document_reference(text_pdf):
+def test_each_upload_gets_an_independent_document_reference(api, text_pdf):
     pdf = text_pdf(["Same source"])
-    first = upload(pdf).json()
-    second = upload(pdf).json()
+    first = api.upload(pdf).json()
+    second = api.upload(pdf).json()
 
     assert first["document_id"] != second["document_id"]
     for result in (first, second):
         assert result["pages"][0]["document_id"] == result["document_id"]
 
 
-def get_documents(**kwargs):
-    async def request():
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            return await client.get(upload_url, **kwargs)
-
-    return asyncio.run(request())
-
-
-def test_document_list_starts_empty():
-    response = get_documents()
+def test_document_list_starts_empty(api):
+    response = api.list_documents()
     assert response.status_code == 200
     assert response.json() == []
 
 
-def test_document_listing_has_safe_metadata_only(text_pdf):
-    result = upload(text_pdf(["PRIVATE PAGE TEXT"]), "../../private/paper.pdf").json()
+def test_document_listing_has_safe_metadata_only(api, text_pdf):
+    result = api.upload(
+        text_pdf(["PRIVATE PAGE TEXT"]), "../../private/paper.pdf"
+    ).json()
 
-    response = get_documents()
+    response = api.list_documents()
 
     assert response.status_code == 200
     assert response.json() == [
@@ -178,29 +188,29 @@ def test_document_listing_has_safe_metadata_only(text_pdf):
 
 
 @pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
-def test_document_listing_rejects_invalid_pagination(params):
-    assert get_documents(params=params).status_code == 422
+def test_document_listing_rejects_invalid_pagination(api, params):
+    assert api.list_documents(params=params).status_code == 422
 
 
-def test_storage_failure_is_safe(memory_repository, monkeypatch):
+def test_storage_failure_is_safe(api, memory_repository, monkeypatch):
     def fail(*args):
         raise StorageUnavailable("PRIVATE DATABASE DETAILS")
 
     monkeypatch.setattr(memory_repository, "save", fail)
-    response = upload(make_pdf())
+    response = api.upload(make_pdf())
     assert response.status_code == 503
     assert response.json() == {
         "detail": "Document storage is unavailable. Try again later."
     }
 
 
-def test_storage_not_configured_returns_503():
-    app.dependency_overrides.clear()
-    assert get_documents().status_code == 503
+def test_storage_not_configured_returns_503(make_api):
+    api = make_api(repository=None)
+    assert api.list_documents().status_code == 503
 
 
 def test_page_extraction_failure_is_safe_and_other_pages_survive(
-    text_pdf, monkeypatch, caplog, capsys
+    api, text_pdf, monkeypatch, caplog, capsys
 ):
     original_extract_text = PageObject.extract_text
     calls = 0
@@ -215,7 +225,7 @@ def test_page_extraction_failure_is_safe_and_other_pages_survive(
 
     monkeypatch.setattr(PageObject, "extract_text", fail_second_page)
 
-    response = upload(text_pdf(["First", marker, "Third"]))
+    response = api.upload(text_pdf(["First", marker, "Third"]))
 
     assert response.status_code == 200
     result = response.json()
@@ -242,39 +252,39 @@ def test_filename_is_display_only(name, expected):
 
 
 @pytest.mark.parametrize("data", [b"", b"not a pdf", b"%PDF-1.7\nnot a document"])
-def test_empty_and_invalid_pdfs_are_rejected(data):
-    assert upload(data).status_code == 422
+def test_empty_and_invalid_pdfs_are_rejected(api, data):
+    assert api.upload(data).status_code == 422
 
 
-def test_encrypted_pdf_is_rejected():
-    assert upload(make_pdf(encrypted=True)).status_code == 422
+def test_encrypted_pdf_is_rejected(api):
+    assert api.upload(make_pdf(encrypted=True)).status_code == 422
 
 
-def test_pdf_without_pages_is_rejected():
-    assert upload(make_pdf(pages=0)).status_code == 422
+def test_pdf_without_pages_is_rejected(api):
+    assert api.upload(make_pdf(pages=0)).status_code == 422
 
 
-def test_wrong_content_types_are_rejected():
-    assert upload(make_pdf(), media_type="text/plain").status_code == 415
-    assert post_upload(json={"file": "sample.pdf"}).status_code == 415
+def test_wrong_content_types_are_rejected(api):
+    assert api.upload(make_pdf(), media_type="text/plain").status_code == 415
+    assert api.post(json={"file": "sample.pdf"}).status_code == 415
 
 
-def test_missing_or_multiple_files_are_rejected():
+def test_missing_or_multiple_files_are_rejected(api):
     file = ("sample.pdf", make_pdf(), "application/pdf")
-    assert post_upload(files={"other": file}).status_code == 422
-    response = post_upload(files=[("file", file), ("file", file)])
+    assert api.post(files={"other": file}).status_code == 422
+    response = api.post(files=[("file", file), ("file", file)])
     assert response.status_code == 400
 
 
-def test_file_one_byte_over_limit_is_rejected(monkeypatch):
+def test_file_one_byte_over_limit_is_rejected(make_api):
     pdf = make_pdf()
-    monkeypatch.setenv("SASTRA_MAX_PDF_BYTES", str(len(pdf) - 1))
+    api = make_api(max_pdf_bytes=len(pdf) - 1)
 
-    assert upload(pdf).status_code == 413
+    assert api.upload(pdf).status_code == 413
 
 
-def test_stream_is_bounded_without_content_length(monkeypatch):
-    monkeypatch.setenv("SASTRA_MAX_PDF_BYTES", "1024")
+def test_stream_is_bounded_without_content_length(make_api):
+    api = make_api(max_pdf_bytes=1024)
 
     async def body():
         yield (
@@ -284,7 +294,7 @@ def test_stream_is_bounded_without_content_length(monkeypatch):
         yield b"x" * (1024 + MULTIPART_OVERHEAD_BYTES)
         pytest.fail("The server should stop reading once the request limit is reached")
 
-    response = post_upload(
+    response = api.post(
         headers={"Content-Type": "multipart/form-data; boundary=pdf"},
         content=body(),
     )
@@ -293,18 +303,13 @@ def test_stream_is_bounded_without_content_length(monkeypatch):
     assert response.status_code == 413
 
 
-def test_invalid_pdf_content_is_not_disclosed(caplog, capsys):
+def test_invalid_pdf_content_is_not_disclosed(api, caplog, capsys):
     marker = "PRIVATE_DOCUMENT_CONTENT_42"
 
-    response = upload(f"%PDF-1.7\n{marker}\n%%EOF".encode())
+    response = api.upload(f"%PDF-1.7\n{marker}\n%%EOF".encode())
 
     assert response.status_code == 422
     assert marker not in response.text
     assert marker not in caplog.text
     output = capsys.readouterr()
     assert marker not in output.out + output.err
-
-
-def test_size_limit_is_configurable(monkeypatch):
-    monkeypatch.setenv("SASTRA_MAX_PDF_BYTES", "1234")
-    assert configured_max_pdf_bytes() == 1234

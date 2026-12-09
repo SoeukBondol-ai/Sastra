@@ -25,6 +25,10 @@ PDF_READ_ERRORS = (
 )
 
 
+PageWarning = Literal["no_extractable_text", "text_extraction_failed"]
+DocumentStatus = Literal["ready", "extraction_limited"]
+
+
 class InvalidPdfError(Exception):
     """A PDF cannot be processed; its message is safe to return to a client."""
 
@@ -34,13 +38,22 @@ class ExtractedPage:
     document_id: UUID
     page_number: int
     text: str
-    warning: Literal["no_extractable_text", "text_extraction_failed"] | None = None
+    warning: PageWarning | None = None
 
 
 @dataclass(frozen=True)
 class ExtractedDocument:
     document_id: UUID
     pages: tuple[ExtractedPage, ...]
+
+    @property
+    def warning_count(self) -> int:
+        return sum(page.warning is not None for page in self.pages)
+
+    @property
+    def status(self) -> DocumentStatus:
+        """Any page warning limits the document, even if other pages have text."""
+        return "extraction_limited" if self.warning_count else "ready"
 
 
 def extract_page(

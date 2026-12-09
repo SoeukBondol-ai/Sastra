@@ -9,9 +9,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.api.v1.router import router as api_v1_router
-from app.database import create_database_engine, database_sessions, database_url
+from app.database import create_database_engine, database_sessions
 from app.documents import router as documents_router
-from app.settings import cors_origins
+from app.settings import Settings, load_settings
 from app.storage import StorageUnavailable
 
 
@@ -21,7 +21,7 @@ class HealthResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    url = database_url()
+    url = app.state.settings.database_url
     engine = create_database_engine(url) if url is not None else None
     app.state.database_sessions = database_sessions(engine) if engine else None
     try:
@@ -31,11 +31,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await run_in_threadpool(engine.dispose)
 
 
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the API; invalid configuration fails here, before serving requests."""
+    settings = settings or load_settings()
     app = FastAPI(title="Sastra API", version="1.0.0", lifespan=lifespan)
+    app.state.settings = settings
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins(),
+        allow_origins=list(settings.cors_origins),
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
         allow_credentials=False,

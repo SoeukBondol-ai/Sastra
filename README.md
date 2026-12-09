@@ -23,7 +23,7 @@ uv run --env-file .env --locked alembic upgrade head
 uv run --env-file .env --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The example credentials are for a local development database only. Keep real credentials in the ignored `.env` file or the runtime environment. For an existing PostgreSQL server, set `SASTRA_DATABASE_URL` instead of starting Compose. Both `postgresql://` and `postgresql+psycopg://` URLs use the psycopg driver. Run migrations explicitly before using the document API; the app does not create or migrate tables at startup. Configuration is loaded when the API starts, and invalid URLs fail startup with a safe configuration error.
+The example credentials are for a local development database only. Keep real credentials in the ignored `.env` file or the runtime environment. For an existing PostgreSQL server, set `SASTRA_DATABASE_URL` instead of starting Compose. Both `postgresql://` and `postgresql+psycopg://` URLs use the psycopg driver. Run migrations explicitly before using the document API; the app does not create or migrate tables at startup. `app/settings.py` loads `SASTRA_DATABASE_URL`, `SASTRA_CORS_ORIGINS` and `SASTRA_MAX_PDF_BYTES` once when the API starts; an invalid value fails startup with an error that names the variable without echoing its value.
 
 Compose binds PostgreSQL to `127.0.0.1:5432` and stores data in a named volume. `docker compose stop db` stops the database while retaining that volume. The original PDF bytes are not retained; document metadata and extracted page text are persisted. The current API has no authentication or per-user access controls, so keep this foundation local until those features are implemented.
 

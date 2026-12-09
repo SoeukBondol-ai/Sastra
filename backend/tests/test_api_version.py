@@ -81,4 +81,4 @@ def test_invalid_cors_origins_are_rejected(monkeypatch, origin):
 
 def test_empty_cors_setting_disables_browser_origins(monkeypatch):
     monkeypatch.setenv("SASTRA_CORS_ORIGINS", "")
-    assert cors_origins() == []
+    assert cors_origins() == ()
