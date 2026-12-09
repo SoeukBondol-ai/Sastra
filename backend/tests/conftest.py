@@ -1,9 +1,12 @@
 """Shared API test helpers and PDF fixtures containing only synthetic content."""
 
+import asyncio
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from io import BytesIO
+from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -17,9 +20,12 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from app.extraction import ExtractedDocument
+from app.database import get_document_repository
+from app.extraction import ExtractedDocument, ExtractedPage
 from app.main import create_app
-from app.storage import DocumentMetadata
+from app.retrieval import CandidateChunk, SearchHit, document_chunks, rank_bm25
+from app.settings import load_settings
+from app.storage import DocumentMetadata, StoredDocument
 
 
 @pytest.fixture
@@ -45,31 +51,101 @@ class MemoryDocumentRepository:
     """A small test double; actual persistence is tested against PostgreSQL."""
 
     def __init__(self):
-        self.documents = []
+        self.documents: list[StoredDocument] = []
+        self.chunks: list[CandidateChunk] = []
 
     def save(
         self, document: ExtractedDocument, filename: str, size_bytes: int
     ) -> DocumentMetadata:
-        warning_count = sum(page.warning is not None for page in document.pages)
         metadata = DocumentMetadata(
             document_id=document.document_id,
             filename=filename,
             size_bytes=size_bytes,
             page_count=len(document.pages),
             created_at=datetime.now(UTC),
-            status="extraction_limited" if warning_count else "ready",
-            warning_count=warning_count,
+            status=document.status,
+            warning_count=document.warning_count,
         )
-        self.documents.insert(0, metadata)
+        self.documents.insert(0, StoredDocument(metadata, document.pages))
+        self.chunks.extend(
+            CandidateChunk(chunk, filename) for chunk in document_chunks(document)
+        )
         return metadata
 
     def list_documents(self, limit: int, offset: int) -> tuple[DocumentMetadata, ...]:
-        return tuple(self.documents[offset : offset + limit])
+        return tuple(d.metadata for d in self.documents[offset : offset + limit])
+
+    def get_document(self, document_id: UUID) -> StoredDocument | None:
+        return next(
+            (d for d in self.documents if d.metadata.document_id == document_id), None
+        )
+
+    def get_page(self, document_id: UUID, page_number: int) -> ExtractedPage | None:
+        document = self.get_document(document_id)
+        if document is None or not 1 <= page_number <= len(document.pages):
+            return None
+        return document.pages[page_number - 1]
+
+    def search(self, query_terms: Sequence[str], limit: int) -> tuple[SearchHit, ...]:
+        query = set(query_terms)
+        candidates = [c for c in self.chunks if query & set(c.chunk.terms)]
+        average = (
+            sum(len(c.chunk.terms) for c in self.chunks) / len(self.chunks)
+            if self.chunks
+            else 0.0
+        )
+        return tuple(
+            rank_bm25(query_terms, candidates, len(self.chunks), average, limit)
+        )
 
 
 @pytest.fixture
 def memory_repository():
     return MemoryDocumentRepository()
+
+
+DOCUMENTS_URL = "/api/v1/documents"
+
+
+class DocumentsApi:
+    """Synchronous helpers for one app instance backed by the memory repository."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def request(self, method, url=DOCUMENTS_URL, **kwargs):
+        async def send():
+            async with AsyncClient(
+                transport=ASGITransport(app=self.app), base_url="http://test"
+            ) as client:
+                return await client.request(method, url, **kwargs)
+
+        return asyncio.run(send())
+
+    def post(self, **kwargs):
+        return self.request("POST", **kwargs)
+
+    def upload(self, data, name="sample.pdf", media_type="application/pdf"):
+        return self.post(files={"file": (name, data, media_type)})
+
+    def list_documents(self, **kwargs):
+        return self.request("GET", **kwargs)
+
+
+@pytest.fixture
+def make_api(memory_repository):
+    def build(*, repository=memory_repository, **settings):
+        app = create_app(replace(load_settings(), **settings))
+        if repository is not None:
+            app.dependency_overrides[get_document_repository] = lambda: repository
+        return DocumentsApi(app)
+
+    return build
+
+
+@pytest.fixture
+def api(make_api):
+    return make_api()
 
 
 def make_text_pdf(text_pages: Sequence[str]) -> bytes:

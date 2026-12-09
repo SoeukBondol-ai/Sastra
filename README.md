@@ -4,7 +4,7 @@ Sastra is a proposed bilingual Khmer–English, evidence-first document research
 
 This repository contains a FastAPI backend with PDF validation, page-wise text extraction, and PostgreSQL persistence, alongside project planning and collaboration tools. The React/TypeScript frontend lives in the separate [Sastra-front repository](https://github.com/SoeukBondol-ai/Sastra-front). Retrieval, authentication, and model serving are not implemented. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
 
-See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [project management](docs/project-management.md), and [contributor instructions](AGENTS.md) for architecture and team workflow.
+See [architecture](docs/architecture.md), [evaluation](docs/evaluation.md), [roadmap](docs/roadmap.md), [project management](docs/project-management.md), and [contributor instructions](AGENTS.md) for architecture and team workflow.
 
 ## Local setup
 
@@ -23,7 +23,7 @@ uv run --env-file .env --locked alembic upgrade head
 uv run --env-file .env --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The example credentials are for a local development database only. Keep real credentials in the ignored `.env` file or the runtime environment. For an existing PostgreSQL server, set `SASTRA_DATABASE_URL` instead of starting Compose. Both `postgresql://` and `postgresql+psycopg://` URLs use the psycopg driver. Run migrations explicitly before using the document API; the app does not create or migrate tables at startup. Configuration is loaded when the API starts, and invalid URLs fail startup with a safe configuration error.
+The example credentials are for a local development database only. Keep real credentials in the ignored `.env` file or the runtime environment. For an existing PostgreSQL server, set `SASTRA_DATABASE_URL` instead of starting Compose. Both `postgresql://` and `postgresql+psycopg://` URLs use the psycopg driver. Run migrations explicitly before using the document API; the app does not create or migrate tables at startup. `app/settings.py` loads `SASTRA_DATABASE_URL`, `SASTRA_CORS_ORIGINS` and `SASTRA_MAX_PDF_BYTES` once when the API starts; an invalid value fails startup with an error that names the variable without echoing its value.
 
 Compose binds PostgreSQL to `127.0.0.1:5432` and stores data in a named volume. `docker compose stop db` stops the database while retaining that volume. The original PDF bytes are not retained; document metadata and extracted page text are persisted. The current API has no authentication or per-user access controls, so keep this foundation local until those features are implemented.
 
@@ -77,7 +77,56 @@ The default file limit is 10 MiB. Set `SASTRA_MAX_PDF_BYTES` to a positive integ
 curl --fail-with-body 'http://127.0.0.1:8000/api/v1/documents?limit=20&offset=0'
 ```
 
-The response is a JSON array, empty when there are no documents. Each item contains the upload's metadata fields above, without `pages`, raw page text, or storage paths. Results sort by creation time descending, then document UUID descending for ties. `limit` defaults to 20 and accepts 1–100; `offset` defaults to 0 and must be nonnegative. Offsets can shift when new uploads arrive. A page-content read API and frontend integration are later work.
+The response is a JSON array, empty when there are no documents. Each item contains the upload's metadata fields above, without `pages`, raw page text, or storage paths. Results sort by creation time descending, then document UUID descending for ties. `limit` defaults to 20 and accepts 1–100; `offset` defaults to 0 and must be nonnegative. Offsets can shift when new uploads arrive. Upload and listing remain available at the early `/api/documents` alias; the read and search endpoints below are v1 only.
+
+### Reopen a document or page
+
+```sh
+curl --fail-with-body http://127.0.0.1:8000/api/v1/documents/<document_id>
+curl --fail-with-body http://127.0.0.1:8000/api/v1/documents/<document_id>/pages/1
+```
+
+The document endpoint returns the same shape as an upload response: metadata and every page in order. The page endpoint returns one page's `document_id`, `page_number`, `text` and `warning`. Unknown documents or pages return `404`; malformed UUIDs and page numbers below 1 return `422`.
+
+### Keyword search
+
+```sh
+curl --fail-with-body --get --data-urlencode 'q=ទន្លេមេគង្គ fisheries' \
+  'http://127.0.0.1:8000/api/v1/search?limit=10'
+```
+
+Each upload's pages are split into overlapping passages (chunks) that never cross a page boundary. Search ranks chunks with BM25: English and other spaced scripts match whole case-folded words, and Khmer, which has no spaces between words, matches overlapping character pairs, so Khmer, English and mixed queries need no language setting. Each result has `document_id`, `filename`, `page_number`, `chunk_index`, `char_start`/`char_end` (a range in that page's `text`), the passage `text` and its `score`. `q` must contain 1–500 characters with at least one letter or digit; `limit` accepts 1–50 (default 10). This is a keyword baseline: it does not understand synonyms or translate between languages, and it scores every matching chunk, so it suits small research corpora.
+
+Documents uploaded before the chunk migration, or indexed with older chunking rules, are found only after rebuilding the index from stored pages:
+
+```sh
+uv run --env-file .env --locked python -m app.indexing
+```
+
+### Ask a question
+
+```sh
+curl --fail-with-body -H 'Content-Type: application/json' \
+  -d '{"question": "What does rice farming depend on?", "passages": 5}' \
+  http://127.0.0.1:8000/api/v1/answers
+```
+
+The API searches for `passages` (1–10, default 5) chunks, then answers only from them. `status` is `answered` with `answer` and `citations`, or `insufficient_evidence` with a null `answer` and no citations when the passages do not support an answer. Each citation's `quote` equals the cited page's `text[char_start:char_end]`, so clients can open and highlight it with the page endpoint. `generator` names the adapter that produced the answer.
+
+Two generators are available:
+
+- `extractive` (default) needs no model, GPU or network. It quotes up to three retrieved sentences that together contain at least 60% of the question's terms (common English question words and the Khmer `តើ … ទេ` frame are ignored). It cannot paraphrase, translate or reason across sentences.
+- `openai_compatible` calls the `/chat/completions` endpoint of vLLM or another OpenAI-compatible server. Retrieved passages are sent as clearly delimited, untrusted sources, and the model must cite them as `[n]`. Citations to sources it was not given are removed, and an answer with no valid citation becomes `insufficient_evidence`. Generator failures return a static `503`.
+
+```sh
+SASTRA_ANSWER_GENERATOR=openai_compatible
+SASTRA_LLM_BASE_URL=http://127.0.0.1:8001/v1   # e.g. `vllm serve <model> --port 8001`
+SASTRA_LLM_MODEL=<served model name>
+SASTRA_LLM_API_KEY=<optional; keep it out of Git>
+SASTRA_LLM_TIMEOUT_SECONDS=60
+```
+
+Model answers are only as reliable as the model: validate citation correctness and unsupported claims with the [evaluation workflow](docs/evaluation.md) before relying on them.
 
 ### Start the frontend
 

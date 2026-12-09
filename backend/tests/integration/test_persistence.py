@@ -13,6 +13,7 @@ from app.database import database_sessions
 from app.extraction import extract_pdf
 from app.storage import SqlDocumentRepository, StorageUnavailable
 from app.tables import Base, DocumentRow, PageRow
+from app.text import search_terms
 
 pytestmark = pytest.mark.integration
 
@@ -116,7 +117,8 @@ async def test_storage_schema_failure_is_safe_and_upload_is_atomic(
     pg_engine, persisted_api, text_pdf, caplog, capsys, api_client
 ):
     with pg_engine.begin() as connection:
-        connection.exec_driver_sql("DROP TABLE document_pages")
+        # Chunks are inserted last, after the document and its pages.
+        connection.exec_driver_sql("DROP TABLE document_chunks")
     marker = "PRIVATE_DOCUMENT_CONTENT_42"
     async with api_client() as client:
         response = await client.post(
@@ -132,3 +134,69 @@ async def test_storage_schema_failure_is_safe_and_upload_is_atomic(
     assert marker not in output.out + output.err
     with database_sessions(pg_engine)() as session:
         assert session.scalar(select(func.count()).select_from(DocumentRow)) == 0
+        assert session.scalar(select(func.count()).select_from(PageRow)) == 0
+
+
+@pytest.mark.anyio
+async def test_document_pages_and_search_survive_restart(
+    persisted_api, text_pdf, api_client
+):
+    pages = ["Rice farming depends on monsoon rainfall.", "ទន្លេមេគង្គ fisheries"]
+    async with api_client() as client:
+        uploaded = (
+            await client.post(
+                "/api/v1/documents",
+                files={"file": ("ឯកសារ.pdf", text_pdf(pages), "application/pdf")},
+            )
+        ).json()
+
+    async with api_client() as restarted:
+        url = f"/api/v1/documents/{uploaded['document_id']}"
+        assert (await restarted.get(url)).json() == uploaded
+        assert (await restarted.get(f"{url}/pages/2")).json() == uploaded["pages"][1]
+        assert (await restarted.get(f"{url}/pages/3")).status_code == 404
+        missing = "/api/v1/documents/00000000-0000-4000-8000-000000000000"
+        assert (await restarted.get(missing)).status_code == 404
+
+        results = (await restarted.get("/api/v1/search?q=ទន្លេមេគង្គ")).json()
+        best = results["results"][0]
+        assert (best["filename"], best["page_number"]) == ("ឯកសារ.pdf", 2)
+        assert pages[1][best["char_start"] : best["char_end"]] == best["text"]
+
+
+def test_postgres_search_ranks_like_the_reference_ranker(
+    pg_engine, text_pdf, memory_repository
+):
+    repository = SqlDocumentRepository(database_sessions(pg_engine))
+    corpus = [
+        ["Rice farming in Cambodia depends on monsoon rainfall."],
+        ["ការអប់រំ នៅកម្ពុជា បានកែលម្អ", "Cambodia rice exports and rice prices."],
+        ["Mekong ទន្លេមេគង្គ fisheries", "Rice rice rice"],
+    ]
+    for pages in corpus:
+        document = extract_pdf(BytesIO(text_pdf(pages)))
+        repository.save(document, "paper.pdf", 1234)
+        memory_repository.save(document, "paper.pdf", 1234)
+
+    for query in ["rice", "Cambodia កម្ពុជា", "ទន្លេ fisheries", "missing"]:
+        terms = search_terms(query)
+        expected = memory_repository.search(terms, 10)
+        actual = repository.search(terms, 10)
+        assert [(h.document_id, h.page_number, h.chunk_index) for h in actual] == [
+            (h.document_id, h.page_number, h.chunk_index) for h in expected
+        ]
+        assert [h.score for h in actual] == pytest.approx([h.score for h in expected])
+
+
+def test_rebuild_chunks_restores_the_index_from_stored_pages(pg_engine, text_pdf):
+    repository = SqlDocumentRepository(database_sessions(pg_engine))
+    document = extract_pdf(BytesIO(text_pdf(["First evidence", "", "Third"])))
+    repository.save(document, "paper.pdf", 1234)
+    before = repository.search(search_terms("evidence third"), 10)
+    with pg_engine.begin() as connection:
+        connection.exec_driver_sql("DELETE FROM document_chunks")
+    assert repository.search(search_terms("evidence"), 10) == ()
+
+    assert repository.rebuild_chunks() == 2
+    assert repository.rebuild_chunks() == 2
+    assert repository.search(search_terms("evidence third"), 10) == before

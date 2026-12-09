@@ -1,24 +1,30 @@
-import os
 import unicodedata
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.types import Message
 
 from app.database import get_document_repository
-from app.extraction import ExtractedPage, InvalidPdfError, extract_pdf
-from app.storage import DocumentMetadata, DocumentRepository, DocumentStatus
+from app.extraction import (
+    DocumentStatus,
+    ExtractedPage,
+    InvalidPdfError,
+    extract_pdf,
+)
+from app.storage import DocumentMetadata, DocumentRepository
 
-DEFAULT_MAX_PDF_BYTES = 10 * 1024 * 1024
+# Form boundaries and part headers around the PDF bytes.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+# Early clients used /api/documents for upload and listing only.
+legacy_router = APIRouter(prefix="/documents")
 
 
 Repository = Annotated[DocumentRepository, Depends(get_document_repository)]
@@ -38,13 +44,6 @@ class DocumentMetadataResponse(BaseModel):
 
 class DocumentPreview(DocumentMetadataResponse):
     pages: tuple[ExtractedPage, ...]
-
-
-def configured_max_pdf_bytes() -> int:
-    limit = int(os.environ.get("SASTRA_MAX_PDF_BYTES", DEFAULT_MAX_PDF_BYTES))
-    if limit < 1:
-        raise ValueError("SASTRA_MAX_PDF_BYTES must be a positive integer")
-    return limit
 
 
 def bounded_request(request: Request, max_bytes: int) -> Request:
@@ -97,7 +96,7 @@ async def upload_pdf(request: Request, repository: Repository) -> DocumentPrevie
     if content_type.strip().lower() != "multipart/form-data":
         raise HTTPException(415, "Send the PDF as multipart/form-data.")
 
-    limit = configured_max_pdf_bytes()
+    limit = request.app.state.settings.max_pdf_bytes
     limited = bounded_request(request, limit + MULTIPART_OVERHEAD_BYTES)
     async with limited.form(max_files=1, max_fields=0) as form:
         upload = form.get("file")
@@ -131,3 +130,44 @@ def list_documents(
 ) -> tuple[DocumentMetadata, ...]:
     """List safe metadata, newest first, without page text or storage paths."""
     return repository.list_documents(limit, offset)
+
+
+DOCUMENT_NOT_FOUND = "Document not found."
+NOT_FOUND = {404: {"description": "No stored document or page has this reference."}}
+
+
+@router.get("/{document_id}", response_model=DocumentPreview, responses=NOT_FOUND)
+def get_document(document_id: UUID, repository: Repository) -> DocumentPreview:
+    """Return stored metadata and every page's text and warning, in page order."""
+    stored = repository.get_document(document_id)
+    if stored is None:
+        raise HTTPException(404, DOCUMENT_NOT_FOUND)
+    return DocumentPreview(**asdict(stored.metadata), pages=stored.pages)
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}",
+    response_model=ExtractedPage,
+    responses=NOT_FOUND,
+)
+def get_page(
+    document_id: UUID,
+    page_number: Annotated[int, Path(ge=1)],
+    repository: Repository,
+) -> ExtractedPage:
+    """Return one stored page: the source behind a search hit or citation."""
+    page = repository.get_page(document_id, page_number)
+    if page is None:
+        raise HTTPException(404, "Page not found.")
+    return page
+
+
+legacy_router.add_api_route(
+    "", upload_pdf, methods=["POST"], response_model=DocumentPreview
+)
+legacy_router.add_api_route(
+    "",
+    list_documents,
+    methods=["GET"],
+    response_model=list[DocumentMetadataResponse],
+)

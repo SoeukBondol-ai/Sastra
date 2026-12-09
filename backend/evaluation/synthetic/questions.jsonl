@@ -1,0 +1,14 @@
+{"id": "en-01", "language": "en", "question": "What does rice farming in Cambodia depend on?", "relevant": [{"filename": "agriculture.pdf", "page_number": 1}], "answerable": true}
+{"id": "en-02", "language": "en", "question": "How do irrigation canals help harvests in the dry season?", "relevant": [{"filename": "agriculture.pdf", "page_number": 2}], "answerable": true}
+{"id": "en-03", "language": "en", "question": "When does the university library open?", "relevant": [{"filename": "education.pdf", "page_number": 2}], "answerable": true}
+{"id": "en-04", "language": "en", "question": "Which lake reverses its flow?", "relevant": [{"filename": "mekong.pdf", "page_number": 3}], "answerable": true}
+{"id": "en-05", "language": "en", "question": "What is the population of Phnom Penh?", "relevant": [], "answerable": false}
+{"id": "km-01", "language": "km", "question": "តើស្រូវ ត្រូវការ ទឹកភ្លៀង ដែរឬទេ?", "relevant": [{"filename": "agriculture.pdf", "page_number": 3}], "answerable": true}
+{"id": "km-02", "language": "km", "question": "តើមន្ទីរពេទ្យ ក្នុងខេត្ត មានច្រើនទេ?", "relevant": [{"filename": "សុខភាព.pdf", "page_number": 1}], "answerable": true}
+{"id": "km-03", "language": "km", "question": "តើប្រាសាទអង្គរវត្ត ត្រូវបានសាងសង់ ក្នុងសតវត្សទីប៉ុន្មាន?", "relevant": [{"filename": "heritage.pdf", "page_number": 2}, {"filename": "heritage.pdf", "page_number": 1}], "answerable": true}
+{"id": "km-04", "language": "km", "question": "តើទន្លេមេគង្គ ផ្តល់ត្រី ដល់គ្រួសារ ដែរឬទេ?", "relevant": [{"filename": "mekong.pdf", "page_number": 2}, {"filename": "mekong.pdf", "page_number": 1}], "answerable": true}
+{"id": "km-05", "language": "km", "question": "តើរថភ្លើង ចេញ ពីស្ថានីយ ម៉ោងប៉ុន្មាន?", "relevant": [], "answerable": false}
+{"id": "mixed-01", "language": "mixed", "question": "When was Angkor Wat ប្រាសាទអង្គរវត្ត built?", "relevant": [{"filename": "heritage.pdf", "page_number": 1}, {"filename": "heritage.pdf", "page_number": 2}], "answerable": true}
+{"id": "mixed-02", "language": "mixed", "question": "Which families do Mekong ទន្លេមេគង្គ fisheries feed?", "relevant": [{"filename": "mekong.pdf", "page_number": 1}], "answerable": true}
+{"id": "mixed-03", "language": "mixed", "question": "When do vaccination clinics ការចាក់វ៉ាក់សាំង open?", "relevant": [{"filename": "សុខភាព.pdf", "page_number": 2}], "answerable": true}
+{"id": "mixed-04", "language": "mixed", "question": "Does the ការអប់រំ budget include laptops for students?", "relevant": [], "answerable": false}

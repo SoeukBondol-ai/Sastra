@@ -1,7 +1,6 @@
 """Database tables; schema changes are applied through Alembic migrations."""
 
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -9,12 +8,16 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
     func,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.extraction import DocumentStatus, PageWarning
 
 
 class Base(DeclarativeBase):
@@ -43,7 +46,7 @@ class DocumentRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    status: Mapped[Literal["ready", "extraction_limited"]] = mapped_column(String(32))
+    status: Mapped[DocumentStatus] = mapped_column(String(32))
     warning_count: Mapped[int]
 
 
@@ -63,4 +66,33 @@ class PageRow(Base):
     )
     page_number: Mapped[int] = mapped_column(primary_key=True)
     text: Mapped[str] = mapped_column(Text)
-    warning: Mapped[str | None] = mapped_column(String(32))
+    warning: Mapped[PageWarning | None] = mapped_column(String(32))
+
+
+class ChunkRow(Base):
+    """A keyword-searchable passage that never crosses a page boundary."""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "page_number"],
+            ["document_pages.document_id", "document_pages.page_number"],
+            ondelete="CASCADE",
+            name="chunks_page_fkey",
+        ),
+        CheckConstraint("chunk_index >= 0", name="chunks_nonnegative_index"),
+        CheckConstraint(
+            "char_start >= 0 AND char_end > char_start", name="chunks_valid_span"
+        ),
+        CheckConstraint("term_count >= 0", name="chunks_nonnegative_term_count"),
+        Index("ix_document_chunks_terms", "terms", postgresql_using="gin"),
+    )
+
+    document_id: Mapped[UUID] = mapped_column(primary_key=True)
+    page_number: Mapped[int] = mapped_column(primary_key=True)
+    chunk_index: Mapped[int] = mapped_column(primary_key=True)
+    char_start: Mapped[int]
+    char_end: Mapped[int]
+    text: Mapped[str] = mapped_column(Text)
+    terms: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    term_count: Mapped[int]
