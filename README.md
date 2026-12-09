@@ -103,6 +103,31 @@ Documents uploaded before the chunk migration, or indexed with older chunking ru
 uv run --env-file .env --locked python -m app.indexing
 ```
 
+### Ask a question
+
+```sh
+curl --fail-with-body -H 'Content-Type: application/json' \
+  -d '{"question": "What does rice farming depend on?", "passages": 5}' \
+  http://127.0.0.1:8000/api/v1/answers
+```
+
+The API searches for `passages` (1–10, default 5) chunks, then answers only from them. `status` is `answered` with `answer` and `citations`, or `insufficient_evidence` with a null `answer` and no citations when the passages do not support an answer. Each citation's `quote` equals the cited page's `text[char_start:char_end]`, so clients can open and highlight it with the page endpoint. `generator` names the adapter that produced the answer.
+
+Two generators are available:
+
+- `extractive` (default) needs no model, GPU or network. It quotes up to three retrieved sentences that together contain at least 60% of the question's terms (common English question words and the Khmer `តើ … ទេ` frame are ignored). It cannot paraphrase, translate or reason across sentences.
+- `openai_compatible` calls the `/chat/completions` endpoint of vLLM or another OpenAI-compatible server. Retrieved passages are sent as clearly delimited, untrusted sources, and the model must cite them as `[n]`. Citations to sources it was not given are removed, and an answer with no valid citation becomes `insufficient_evidence`. Generator failures return a static `503`.
+
+```sh
+SASTRA_ANSWER_GENERATOR=openai_compatible
+SASTRA_LLM_BASE_URL=http://127.0.0.1:8001/v1   # e.g. `vllm serve <model> --port 8001`
+SASTRA_LLM_MODEL=<served model name>
+SASTRA_LLM_API_KEY=<optional; keep it out of Git>
+SASTRA_LLM_TIMEOUT_SECONDS=60
+```
+
+Model answers are only as reliable as the model: validate citation correctness and unsupported claims with the evaluation workflow before relying on them.
+
 ### Start the frontend
 
 Keep the projects beside each other:

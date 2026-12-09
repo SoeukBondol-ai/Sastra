@@ -9,6 +9,7 @@ Current v1 endpoints:
 - `GET /api/v1/documents/{document_id}`: stored metadata and all pages.
 - `GET /api/v1/documents/{document_id}/pages/{page_number}`: one stored page.
 - `GET /api/v1/search?q=...&limit=10`: BM25 keyword search over page chunks, with page references and character ranges.
+- `POST /api/v1/answers`: answer a question only from retrieved passages, with page citations, or report `insufficient_evidence`.
 
 Operational liveness remains `GET /health` and does not require a database connection.
 

@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from app.answering import create_generator
 from app.api.v1.router import router as api_v1_router
 from app.database import create_database_engine, database_sessions
 from app.documents import legacy_router
@@ -36,6 +37,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     app = FastAPI(title="Sastra API", version="1.0.0", lifespan=lifespan)
     app.state.settings = settings
+    app.state.answer_generator = create_generator(
+        settings.answer_generator, settings.llm
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
