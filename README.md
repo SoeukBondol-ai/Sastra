@@ -77,7 +77,31 @@ The default file limit is 10 MiB. Set `SASTRA_MAX_PDF_BYTES` to a positive integ
 curl --fail-with-body 'http://127.0.0.1:8000/api/v1/documents?limit=20&offset=0'
 ```
 
-The response is a JSON array, empty when there are no documents. Each item contains the upload's metadata fields above, without `pages`, raw page text, or storage paths. Results sort by creation time descending, then document UUID descending for ties. `limit` defaults to 20 and accepts 1–100; `offset` defaults to 0 and must be nonnegative. Offsets can shift when new uploads arrive. A page-content read API and frontend integration are later work.
+The response is a JSON array, empty when there are no documents. Each item contains the upload's metadata fields above, without `pages`, raw page text, or storage paths. Results sort by creation time descending, then document UUID descending for ties. `limit` defaults to 20 and accepts 1–100; `offset` defaults to 0 and must be nonnegative. Offsets can shift when new uploads arrive. Upload and listing remain available at the early `/api/documents` alias; the read and search endpoints below are v1 only.
+
+### Reopen a document or page
+
+```sh
+curl --fail-with-body http://127.0.0.1:8000/api/v1/documents/<document_id>
+curl --fail-with-body http://127.0.0.1:8000/api/v1/documents/<document_id>/pages/1
+```
+
+The document endpoint returns the same shape as an upload response: metadata and every page in order. The page endpoint returns one page's `document_id`, `page_number`, `text` and `warning`. Unknown documents or pages return `404`; malformed UUIDs and page numbers below 1 return `422`.
+
+### Keyword search
+
+```sh
+curl --fail-with-body --get --data-urlencode 'q=ទន្លេមេគង្គ fisheries' \
+  'http://127.0.0.1:8000/api/v1/search?limit=10'
+```
+
+Each upload's pages are split into overlapping passages (chunks) that never cross a page boundary. Search ranks chunks with BM25: English and other spaced scripts match whole case-folded words, and Khmer, which has no spaces between words, matches overlapping character pairs, so Khmer, English and mixed queries need no language setting. Each result has `document_id`, `filename`, `page_number`, `chunk_index`, `char_start`/`char_end` (a range in that page's `text`), the passage `text` and its `score`. `q` must contain 1–500 characters with at least one letter or digit; `limit` accepts 1–50 (default 10). This is a keyword baseline: it does not understand synonyms or translate between languages, and it scores every matching chunk, so it suits small research corpora.
+
+Documents uploaded before the chunk migration, or indexed with older chunking rules, are found only after rebuilding the index from stored pages:
+
+```sh
+uv run --env-file .env --locked python -m app.indexing
+```
 
 ### Start the frontend
 

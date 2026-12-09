@@ -1,61 +1,14 @@
-import asyncio
-from dataclasses import replace
 from io import BytesIO
 from uuid import UUID
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 from pypdf import PageObject, PdfWriter
 from pypdf.errors import PdfReadError
 
-from app.database import get_document_repository
 from app.documents import MULTIPART_OVERHEAD_BYTES, display_filename
-from app.main import create_app
-from app.settings import load_settings
 from app.storage import StorageUnavailable
 
 DOCUMENTS_URL = "/api/v1/documents"
-
-
-class DocumentsApi:
-    """Synchronous helpers for one app instance backed by the memory repository."""
-
-    def __init__(self, app):
-        self.app = app
-
-    def request(self, method, **kwargs):
-        async def send():
-            async with AsyncClient(
-                transport=ASGITransport(app=self.app), base_url="http://test"
-            ) as client:
-                return await client.request(method, DOCUMENTS_URL, **kwargs)
-
-        return asyncio.run(send())
-
-    def post(self, **kwargs):
-        return self.request("POST", **kwargs)
-
-    def upload(self, data, name="sample.pdf", media_type="application/pdf"):
-        return self.post(files={"file": (name, data, media_type)})
-
-    def list_documents(self, **kwargs):
-        return self.request("GET", **kwargs)
-
-
-@pytest.fixture
-def make_api(memory_repository):
-    def build(*, repository=memory_repository, **settings):
-        app = create_app(replace(load_settings(), **settings))
-        if repository is not None:
-            app.dependency_overrides[get_document_repository] = lambda: repository
-        return DocumentsApi(app)
-
-    return build
-
-
-@pytest.fixture
-def api(make_api):
-    return make_api()
 
 
 def make_pdf(pages=2, *, encrypted=False):
@@ -313,3 +266,46 @@ def test_invalid_pdf_content_is_not_disclosed(api, caplog, capsys):
     assert marker not in caplog.text
     output = capsys.readouterr()
     assert marker not in output.out + output.err
+
+
+def test_stored_document_and_pages_can_be_reopened(api, text_pdf):
+    pages = ["English evidence សេចក្តីយោងខ្មែរ", "", "ទំព័រទីបី Third page"]
+    uploaded = api.upload(text_pdf(pages), "ឯកសារ.pdf").json()
+    url = f"{DOCUMENTS_URL}/{uploaded['document_id']}"
+
+    response = api.request("GET", url=url)
+    assert response.status_code == 200
+    assert response.json() == uploaded
+
+    page = api.request("GET", url=f"{url}/pages/3")
+    assert page.status_code == 200
+    assert page.json() == uploaded["pages"][2]
+    blank = api.request("GET", url=f"{url}/pages/2").json()
+    assert blank["warning"] == "no_extractable_text"
+
+
+def test_unknown_document_or_page_is_not_found(api, text_pdf):
+    unknown = f"{DOCUMENTS_URL}/00000000-0000-4000-8000-000000000000"
+    response = api.request("GET", url=unknown)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Document not found."}
+    assert api.request("GET", url=f"{unknown}/pages/1").status_code == 404
+
+    document_id = api.upload(text_pdf(["One page"])).json()["document_id"]
+    missing_page = api.request("GET", url=f"{DOCUMENTS_URL}/{document_id}/pages/2")
+    assert missing_page.status_code == 404
+    assert missing_page.json() == {"detail": "Page not found."}
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["not-a-uuid", "00000000-0000-4000-8000-000000000000/pages/0", "x/pages/1"],
+)
+def test_malformed_document_references_are_rejected(api, path):
+    assert api.request("GET", url=f"{DOCUMENTS_URL}/{path}").status_code == 422
+
+
+def test_read_endpoints_are_v1_only(api, text_pdf):
+    document_id = api.upload(text_pdf(["Evidence"])).json()["document_id"]
+    legacy = api.request("GET", url=f"/api/documents/{document_id}")
+    assert legacy.status_code == 404

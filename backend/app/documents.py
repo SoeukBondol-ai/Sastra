@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -23,6 +23,8 @@ from app.storage import DocumentMetadata, DocumentRepository
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+# Early clients used /api/documents for upload and listing only.
+legacy_router = APIRouter(prefix="/documents")
 
 
 Repository = Annotated[DocumentRepository, Depends(get_document_repository)]
@@ -128,3 +130,44 @@ def list_documents(
 ) -> tuple[DocumentMetadata, ...]:
     """List safe metadata, newest first, without page text or storage paths."""
     return repository.list_documents(limit, offset)
+
+
+DOCUMENT_NOT_FOUND = "Document not found."
+NOT_FOUND = {404: {"description": "No stored document or page has this reference."}}
+
+
+@router.get("/{document_id}", response_model=DocumentPreview, responses=NOT_FOUND)
+def get_document(document_id: UUID, repository: Repository) -> DocumentPreview:
+    """Return stored metadata and every page's text and warning, in page order."""
+    stored = repository.get_document(document_id)
+    if stored is None:
+        raise HTTPException(404, DOCUMENT_NOT_FOUND)
+    return DocumentPreview(**asdict(stored.metadata), pages=stored.pages)
+
+
+@router.get(
+    "/{document_id}/pages/{page_number}",
+    response_model=ExtractedPage,
+    responses=NOT_FOUND,
+)
+def get_page(
+    document_id: UUID,
+    page_number: Annotated[int, Path(ge=1)],
+    repository: Repository,
+) -> ExtractedPage:
+    """Return one stored page: the source behind a search hit or citation."""
+    page = repository.get_page(document_id, page_number)
+    if page is None:
+        raise HTTPException(404, "Page not found.")
+    return page
+
+
+legacy_router.add_api_route(
+    "", upload_pdf, methods=["POST"], response_model=DocumentPreview
+)
+legacy_router.add_api_route(
+    "",
+    list_documents,
+    methods=["GET"],
+    response_model=list[DocumentMetadataResponse],
+)

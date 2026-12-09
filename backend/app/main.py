@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 
 from app.api.v1.router import router as api_v1_router
 from app.database import create_database_engine, database_sessions
-from app.documents import router as documents_router
+from app.documents import legacy_router
 from app.settings import Settings, load_settings
 from app.storage import StorageUnavailable
 
@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(api_v1_router)
     # Preserve early clients while documenting only the canonical v1 contract.
-    app.include_router(documents_router, prefix="/api", include_in_schema=False)
+    app.include_router(legacy_router, prefix="/api", include_in_schema=False)
     app.add_exception_handler(StorageUnavailable, storage_unavailable)
     app.add_api_route("/health", health, response_model=HealthResponse)
     return app
