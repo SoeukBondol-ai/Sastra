@@ -18,7 +18,7 @@ def test_khmer_runs_become_character_bigrams():
 
 
 def test_khmer_punctuation_and_spaces_separate_runs():
-    assert search_terms("កក។ខខ គគ​ឃឃ") == ["កក", "ខខ", "គគ", "ឃឃ"]
+    assert search_terms("កក។ខខ គគ\u200bឃឃ") == ["កក", "ខខ", "គគ", "ឃឃ"]
 
 
 def test_mixed_text_needs_no_language_detection():

@@ -9,7 +9,7 @@ from app.answering import (
     SYSTEM_PROMPT,
     ExtractiveAnswerGenerator,
     OpenAICompatibleGenerator,
-    question_terms,
+    question_units,
     source_prompt,
 )
 from app.retrieval import SearchHit
@@ -129,8 +129,23 @@ def test_answers_without_storage_are_unavailable(make_api):
 
 
 def test_question_words_are_not_required_evidence():
-    assert question_terms("What is the monsoon?") == {"monsoon"}
-    assert question_terms("តើខ្មែរ ទេ?") == {"ខ្", "្ម", "មែ", "ែរ"}
+    assert question_units("What is the monsoon?") == [frozenset({"monsoon"})]
+    assert question_units("តើខ្មែរ ទេ?") == [frozenset({"ខ្", "្ម", "មែ", "ែរ"})]
+
+
+def test_a_long_khmer_word_cannot_outweigh_english_words():
+    hits = [make_hit("ការអប់រំ នៅកម្ពុជា។")]
+    question = "Does the ការអប់រំ budget include laptops for students?"
+    answer = run(ExtractiveAnswerGenerator().answer(question, hits))
+    assert answer.status == "insufficient_evidence"
+
+
+def test_extra_sentences_are_added_only_until_covered():
+    hits = [make_hit("The library opens at eight. Doors open late.")]
+    question = "Does the library open at eight?"
+    answer = run(ExtractiveAnswerGenerator().answer(question, hits))
+    # "opens" is not "open" (no stemming), yet 2 of 3 words already suffice.
+    assert [c.quote for c in answer.citations] == ["The library opens at eight."]
 
 
 def make_hit(text, page_number=1, filename="paper.pdf"):

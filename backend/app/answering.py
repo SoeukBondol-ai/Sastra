@@ -14,7 +14,7 @@ import httpx
 
 from app.retrieval import SearchHit
 from app.settings import LlmSettings
-from app.text import search_terms
+from app.text import search_terms, term_groups
 
 AnswerStatus = Literal["answered", "insufficient_evidence"]
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
@@ -63,10 +63,24 @@ class AnswerGenerator(Protocol):
     async def answer(self, question: str, passages: Sequence[SearchHit]) -> Answer: ...
 
 
-def question_terms(question: str) -> set[str]:
-    """Content terms of a question, without common question words."""
+def question_units(question: str) -> list[frozenset[str]]:
+    """Content units of a question: one per word or Khmer run.
+
+    Question words are dropped. Each unit weighs the same in coverage, so a
+    long Khmer run (many bigrams) cannot outweigh several English words.
+    """
     text = KHMER_QUESTION_SUFFIX.sub("", KHMER_QUESTION_PREFIX.sub("", question))
-    return {term for term in search_terms(text) if term not in ENGLISH_QUESTION_WORDS}
+    units = dict.fromkeys(
+        frozenset(group)
+        for group in term_groups(text)
+        if not (len(group) == 1 and group[0] in ENGLISH_QUESTION_WORDS)
+    )
+    return list(units)
+
+
+def coverage(units: Sequence[frozenset[str]], terms: set[str]) -> float:
+    """Mean share of each unit's terms found; a partial Khmer run counts partly."""
+    return sum(len(unit & terms) / len(unit) for unit in units) / len(units)
 
 
 def citation(hit: SearchHit, start: int = 0, end: int | None = None) -> Citation:
@@ -94,8 +108,10 @@ class ScoredSentence:
 class ExtractiveAnswerGenerator:
     """A model-free baseline: quote the sentences that best cover the question.
 
-    It cannot paraphrase, translate or combine facts; it answers only when the
-    selected sentences contain at least min_coverage of the question's terms.
+    Sentences are added, best first, until together they cover min_coverage
+    of the question's content words; otherwise the evidence is insufficient.
+    It cannot paraphrase, translate or combine facts, and has no stemming:
+    "open" does not match "opens".
     """
 
     name = "extractive"
@@ -105,9 +121,10 @@ class ExtractiveAnswerGenerator:
         self.max_sentences = max_sentences
 
     async def answer(self, question: str, passages: Sequence[SearchHit]) -> Answer:
-        wanted = question_terms(question)
-        if not wanted:
+        units = question_units(question)
+        if not units:
             return INSUFFICIENT
+        wanted = frozenset().union(*units)
         scored = []
         for hit in passages:
             for match in SENTENCE.finditer(hit.text):
@@ -116,20 +133,22 @@ class ExtractiveAnswerGenerator:
                 end = match.start() + len(raw.rstrip())
                 terms = frozenset(search_terms(hit.text[start:end])) & wanted
                 if terms:
-                    coverage = len(terms) / len(wanted)
-                    scored.append(ScoredSentence(coverage, hit, start, end, terms))
+                    score = coverage(units, set(terms))
+                    scored.append(ScoredSentence(score, hit, start, end, terms))
         # Passages arrive in rank order; Python's sort is stable for ties.
         scored.sort(key=lambda sentence: -sentence.coverage)
 
         selected: list[ScoredSentence] = []
         covered: set[str] = set()
         for sentence in scored:
-            if len(selected) == self.max_sentences:
+            if coverage(units, covered) >= self.min_coverage:
                 break
+            if len(selected) == self.max_sentences:
+                return INSUFFICIENT
             if sentence.terms - covered:
                 selected.append(sentence)
                 covered |= sentence.terms
-        if len(covered) / len(wanted) < self.min_coverage:
+        if coverage(units, covered) < self.min_coverage:
             return INSUFFICIENT
         citations = tuple(citation(s.hit, s.start, s.end) for s in selected)
         return Answer("answered", " ".join(c.quote for c in citations), citations)

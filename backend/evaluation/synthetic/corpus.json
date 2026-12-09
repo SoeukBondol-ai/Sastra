@@ -1,0 +1,42 @@
+{
+  "note": "Synthetic smoke-test corpus written for Sastra. Not real research data, and the Khmer has not been reviewed by a native speaker.",
+  "documents": [
+    {
+      "filename": "agriculture.pdf",
+      "pages": [
+        "Rice farming in Cambodia depends on monsoon rainfall. Most farmers plant one crop each wet season.",
+        "Irrigation canals allow a second harvest in the dry season. Small pumps draw water from nearby rivers.",
+        "ស្រូវ ត្រូវការ ទឹកភ្លៀង ច្រើន ក្នុងរដូវវស្សា។ កសិករ ដាំស្រូវ នៅខែមិថុនា។"
+      ]
+    },
+    {
+      "filename": "សុខភាព.pdf",
+      "pages": [
+        "សុខភាពសាធារណៈ ល្អប្រសើរ។ មន្ទីរពេទ្យ ក្នុងខេត្ត មានច្រើន។",
+        "ការចាក់វ៉ាក់សាំង ការពារ កុមារ ពីជំងឺ។ Vaccination clinics open every Monday."
+      ]
+    },
+    {
+      "filename": "heritage.pdf",
+      "pages": [
+        "Angkor Wat ប្រាសាទអង្គរវត្ត was built in the twelfth century as a temple.",
+        "ប្រាសាទអង្គរវត្ត ត្រូវបានសាងសង់ ក្នុងសតវត្សទី១២។ Visitors arrive at sunrise."
+      ]
+    },
+    {
+      "filename": "mekong.pdf",
+      "pages": [
+        "The Mekong River ទន្លេមេគង្គ supports fisheries that feed many families.",
+        "ទន្លេមេគង្គ ផ្តល់ត្រី ដល់គ្រួសារជាច្រើន។",
+        "Tonle Sap lake reverses its flow during the rainy season."
+      ]
+    },
+    {
+      "filename": "education.pdf",
+      "pages": [
+        "ការអប់រំ នៅកម្ពុជា បានកែលម្អ គុណភាពសាលារៀន។",
+        "The university library opens at eight in the morning. បណ្ណាល័យ សាកលវិទ្យាល័យ បើក ពីម៉ោង ៨ ព្រឹក។"
+      ]
+    }
+  ]
+}

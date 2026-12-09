@@ -4,7 +4,7 @@ Sastra is a proposed bilingual Khmer–English, evidence-first document research
 
 This repository contains a FastAPI backend with PDF validation, page-wise text extraction, and PostgreSQL persistence, alongside project planning and collaboration tools. The React/TypeScript frontend lives in the separate [Sastra-front repository](https://github.com/SoeukBondol-ai/Sastra-front). Retrieval, authentication, and model serving are not implemented. Sastra will investigate multilingual retrieval, document-grounded answers with verifiable source pages, and inference performance using LLMs and vLLM.
 
-See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [project management](docs/project-management.md), and [contributor instructions](AGENTS.md) for architecture and team workflow.
+See [architecture](docs/architecture.md), [evaluation](docs/evaluation.md), [roadmap](docs/roadmap.md), [project management](docs/project-management.md), and [contributor instructions](AGENTS.md) for architecture and team workflow.
 
 ## Local setup
 
@@ -126,7 +126,7 @@ SASTRA_LLM_API_KEY=<optional; keep it out of Git>
 SASTRA_LLM_TIMEOUT_SECONDS=60
 ```
 
-Model answers are only as reliable as the model: validate citation correctness and unsupported claims with the evaluation workflow before relying on them.
+Model answers are only as reliable as the model: validate citation correctness and unsupported claims with the [evaluation workflow](docs/evaluation.md) before relying on them.
 
 ### Start the frontend
 

@@ -13,29 +13,34 @@ from dataclasses import dataclass
 
 # Khmer letters, vowels, signs and digits; excludes Khmer punctuation such as
 # the sentence-ending ។ and ៕ so that they separate runs.
-KHMER_RUN = "[ក-៓ៗៜ៝០-៩᧠-᧿]+"
+KHMER_RUN = "[\u1780-\u17d3\u17d7\u17dc\u17dd\u17e0-\u17e9\u19e0-\u19ff]+"
 TERM_PATTERN = re.compile(rf"(?P<khmer>{KHMER_RUN})|(?P<word>[^\W_]+)")
 
-COENG = "្"  # Joins the next consonant below the previous one.
-BREAK_CHARACTERS = "\n។៕.!?;:,​ \t"
+COENG = "\u17d2"  # Joins the next consonant below the previous one.
+BREAK_CHARACTERS = "\n\u17d4\u17d5.!?;:,\u200b \t"  # \u17d4 is ។, \u17d5 is ៕
 
 
 def normalize(text: str) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
-def search_terms(text: str) -> list[str]:
-    """Return terms in text order, with repeats, for BM25 term frequencies."""
-    terms: list[str] = []
+def term_groups(text: str) -> list[list[str]]:
+    """Terms per word (spaced scripts) or per Khmer run, in text order."""
+    groups: list[list[str]] = []
     for match in TERM_PATTERN.finditer(normalize(text)):
         if khmer := match.group("khmer"):
             if len(khmer) == 1:
-                terms.append(khmer)
+                groups.append([khmer])
             else:
-                terms.extend(khmer[i : i + 2] for i in range(len(khmer) - 1))
+                groups.append([khmer[i : i + 2] for i in range(len(khmer) - 1)])
         else:
-            terms.append(match.group("word"))
-    return terms
+            groups.append([match.group("word")])
+    return groups
+
+
+def search_terms(text: str) -> list[str]:
+    """Return terms in text order, with repeats, for BM25 term frequencies."""
+    return [term for group in term_groups(text) for term in group]
 
 
 @dataclass(frozen=True)
